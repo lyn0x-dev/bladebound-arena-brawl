@@ -115,18 +115,22 @@ motes.rotation.y=t*.012;motes.position.y=Math.sin(t*.35)*.2;requestAnimationFram
 function knight(color,sc){
 const g=new THREE.Group(),body=new THREE.Bone(),torso=new THREE.Bone();g.add(body);body.position.y=1;body.add(torso);
 const cloth=new THREE.MeshStandardMaterial({color,roughness:.75}),steel=mat(0xc9d2e0,.75),dark=mat(0x2b2433,.2),gold=mat(0xe9b96a,.7);
-const ball=(r,m,p,x=0,y=0,z=0,part=Math.PI)=>mesh(new THREE.SphereGeometry(r,14,10,0,Math.PI*2,0,part),m,p,x,y,z);
-const lathe=(pts,m,p,x=0,y=0,z=0)=>mesh(new THREE.LatheGeometry(pts.map(q=>new THREE.Vector2(q[0],q[1])),20),m,p,x,y,z);
+const ball=(r,m,p,x=0,y=0,z=0,part=Math.PI)=>mesh(new THREE.SphereGeometry(r,10,7,0,Math.PI*2,0,part),m,p,x,y,z);
+const lathe=(pts,m,p,x=0,y=0,z=0)=>mesh(new THREE.LatheGeometry(pts.map(q=>new THREE.Vector2(q[0],q[1])),16),m,p,x,y,z);
 const hoop=(r,t,m,p,y,z=0)=>{const o=mesh(new THREE.TorusGeometry(r,t,6,20),m,p,0,y,z);o.rotation.x=Math.PI/2;return o};
 lathe([[0,0],[.29,.02],[.27,.18],[.34,.42],[.4,.66],[.34,.82],[.14,.9],[0,.92]],steel,torso).scale.z=.68;
 lathe([[.42,-.32],[.34,-.08],[.3,.14]],cloth,torso).scale.z=.72;
 hoop(.3,.045,gold,torso,.14).scale.y=.7;hoop(.17,.04,gold,torso,.9);ball(.07,gold,torso,0,.6,.27);
-ball(.25,steel,torso,0,1.13,0);hoop(.253,.022,gold,torso,1.18);
-mesh(box(.32,.045,.06),dark,torso,0,1.11,.225);mesh(box(.035,.2,.05),gold,torso,0,1.06,.245);
-for(let i=0;i<9;i++){const t=i/8*2.2-1.1;ball(.075,cloth,torso,0,1.13+Math.cos(t)*.31,Math.sin(t)*.28)}
-const cg=new THREE.PlaneGeometry(.7,1.25,8,10),cp=cg.attributes.position;
-for(let i=0;i<cp.count;i++){const x=cp.getX(i),d=.5-cp.getY(i)/1.25;cp.setX(i,x*(1+d*.4));cp.setZ(i,x*x*.8-d*.22+Math.sin(x*22)*.035*d)}
-cg.computeVertexNormals();cg.translate(0,-.625,0);const cape=new THREE.Bone();cape.position.set(0,.8,-.3);torso.add(cape);mesh(cg,cloth,cape);cloth.userData.cloth=1;const knees=[],elbows=[];
+// عظمة رأس مستقلة لتتبّع النظر (Head Look-At)
+const head=new THREE.Bone();head.position.y=.95;torso.add(head);
+ball(.25,steel,head,0,.18,0);hoop(.253,.022,gold,head,.23);
+mesh(box(.32,.045,.06),dark,head,0,.16,.225);mesh(box(.035,.2,.05),gold,head,0,.11,.245);
+for(let i=0;i<9;i++){const t=i/8*2.2-1.1;ball(.075,cloth,head,0,.18+Math.cos(t)*.31,Math.sin(t)*.28)}
+// الوشاح: 3 قطع على سلسلة عظام تحرّكها محاكاة Verlet (انظر capeSim)
+cloth.userData.cloth=1;const capes=[];{let par=torso;for(let k=0;k<3;k++){const cb=new THREE.Bone();cb.position.set(0,k?-.4167:.8,k?0:-.3);par.add(cb);capes.push(cb);par=cb;
+const cg=new THREE.PlaneGeometry(.7,.4167,8,4),cp=cg.attributes.position;
+for(let i=0;i<cp.count;i++){const x=cp.getX(i),d=(k+.5-cp.getY(i)/.4167)/3;cp.setX(i,x*(1+d*.4));cp.setZ(i,x*x*.8+Math.sin(x*22)*.035*d)}
+cg.computeVertexNormals();cg.translate(0,-.2083,0);mesh(cg,cloth,cb)}}const cape=capes[0];const knees=[],elbows=[];
 const limb=(p,r1,r2,h,m,y)=>{mesh(cyl(r1,r2,h,12),m,p,0,y,0);ball(r1,m,p,0,y+h/2,0);ball(r2,m,p,0,y-h/2,0)};
 const legs=[-.18,.18].map(x=>{const l=new THREE.Bone();l.position.set(x,.05,0);body.add(l);limb(l,.14,.11,.4,dark,-.22);const n=new THREE.Bone();n.position.y=-.45;l.add(n);knees.push(n);limb(n,.11,.09,.38,steel,-.21);ball(.12,gold,n,0,0,.05);
 const f=ball(.14,steel,n,0,-.48,.07);f.scale.set(.95,.7,1.5);return l});
@@ -145,7 +149,7 @@ const bl=mesh(new THREE.ExtrudeGeometry(bs,{depth:.008,bevelThickness:.014,bevel
 mesh(box(.015,.05,.95),mat(0x8591a8,.8),sw,0,0,.68).userData.blade=1;
 const tip=new THREE.Object3D();tip.position.z=1.47;sw.add(tip);const base=new THREE.Object3D();base.position.z=.3;sw.add(base);
 const skin=skinKnight(g);g.scale.setScalar(sc);S.add(g);
-return{g,body,torso,legs,knees,elbows,cape,mid:[-.5,-.2,.3,0],bend:.5,lean:0,arm:R_,shield:L,sw,tip,base,cloth:skin,sc,pose:[-.5,-.2,.3,0],walk:0}}
+return{g,body,torso,legs,knees,elbows,cape,capes,head,mid:[-.5,-.2,.3,0],bend:.5,lean:0,arm:R_,shield:L,sw,tip,base,cloth:skin,sc,pose:[-.5,-.2,.3,0],walk:0}}
 // الصوت والمؤثرات
 let ac;function snd(f,d,type='square',v=.08){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f/4,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(t+d)}
 // شرر: InstancedMesh واحد بمخزون ثابت (draw call واحد بدل mesh لكل شرارة)
@@ -176,7 +180,7 @@ f:{w:[-3.1,.5,.2,.9],e:[-.4,-.6,1.4,-.7],t:[.26,.12,.4],d:52,st:22,br:1,launch:1
 ATK.a.hs=.08;ATK.b.hs=.09;ATK.c.hs=.12;ATK.h.hs=.14;ATK.f.hs=.16;
 const SK=[{n:'إعصار',cd:7,t:.7,d:28},{n:'اندفاع',cd:5,t:.35,d:32},{n:'زلزال',cd:12,t:.9,d:48},{n:'شحن زائد',cd:16,t:.5,d:0},{n:'خاطفة',cd:8,t:.45,d:34}];
 // ===== عدّاد الغضب + الضربة القصوى (Ultimate): تصوير بطيء للأعداء + تحمّل لا نهائي 3 ثوانٍ =====
-let rageG=0,ultT=0;const fields=[],stats={};
+let rageG=0,ultT=0,caT=0;const fields=[],stats={};
 function ult(){if(state!='play'||rageG<100||P.hp<=0)return;rageG=0;ultT=3;say('غضب المحارب!',1.2);ring(P.g.position,8,0xffd070);snd(220,.8,'sawtooth',.2);snd(660,.8,'triangle',.15);shake=.5}
 // Afterimage: ظل شبحي رخيص (مجسم واحد = draw call واحد) بدل نسخ الفارس كاملاً — اختيار أداء
 const ghostGeo=new THREE.LatheGeometry([[0,0],[.3,.1],[.34,.9],[.5,1.5],[.3,1.75],[.26,2.1],[0,2.35]].map(q=>new THREE.Vector2(q[0],q[1])),12),ghosts=[];
@@ -268,19 +272,19 @@ let director;try{director=new Director(JSON.parse(localStorage.getItem('sword-ar
 const saveQ=()=>{try{localStorage.setItem('sword-arena-q',JSON.stringify(director.q))}catch(e){}};
 const COMP={duelists:['المبارزون',0xa8323e],rushers:['المندفعون',0xc8642a],flankers:['المتسللون',0x3f7d4a],bruisers:['المحطِّمون',0x8a4fb0]};
 // ===== Telegraph: حلقة أرضية تنكمش نحو لحظة الضربة (برتقالي = يُصد، بنفسجي = كاسرة للصد، أبيض = صد الآن) =====
-const teleGeo=new THREE.RingGeometry(.9,1,48);
+const teleGeo=new THREE.RingGeometry(.94,1,48);
 function teleRing(){const m=new THREE.Mesh(teleGeo,new THREE.MeshBasicMaterial({color:0xff7a20,transparent:true,opacity:0,side:2,depthWrite:false}));m.rotation.x=-Math.PI/2;m.visible=false;m.renderOrder=2;S.add(m);return m}
 // تحرير ذاكرة الفارس كاملة (هندسة + خامات) لمنع التسريب بين الجولات
 function freeKnight(f){S.remove(f.g);f.g.traverse(o=>{if(o.isSkinnedMesh)o.skeleton.dispose();if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});if(f.tele){S.remove(f.tele);f.tele.material.dispose()}}
 function say(t,s=1.4){$('msg').textContent=t;msgT=s}
-function fighter(k,hp){return Object.assign(k,{hp,max:hp,st:100,act:'idle',t:0,cd:rnd(.6,1.6),atk:null,kb:new V(),flash:0,slow:0,air:0,jug:0,lh:0,wm:1,mem:newMemory(),think:0,arch:ARCHETYPES.duelists,phase:1,dv:new V(),goal:'hold',chain:0})}
+function fighter(k,hp){return Object.assign(k,{hp,max:hp,st:100,act:'idle',t:0,cd:rnd(.6,1.6),atk:null,kb:new V(),flash:0,hkT:9,hkA:0,slow:0,air:0,jug:0,lh:0,wm:1,mem:newMemory(),think:0,arch:ARCHETYPES.duelists,phase:1,dv:new V(),goal:'hold',chain:0})}
 function reset(){E.forEach(freeKnight);E=[];if(P)freeKnight(P);momentum=MOMENTUM.base;waveDmg=0;slowT=0;rageG=0;ultT=0;fields.length=0;ghosts.forEach(o=>{o.t=0;o.m.visible=false});P=fighter(knight(0x2f6fd0,1),140);P.g.position.z=-5;P.cds=[0,0,0,0,0];P.rage=0;pitch=.3;clearDecals();rings.forEach(r=>{r.t=2;r.o.visible=false});sparks.length=0;puffs.length=0;wave=0;yaw=0;score=0;combo=0;hist=[];nextT=1;say('استعد!')}
 function spawn(){
 // المخرج المتكيف: يقيّم الموجة السابقة ثم يختار تكوين الموجة الجديدة حسب أسلوب اللاعب
 if(wave>0){director.endWave(waveDmg/P.max);saveQ()}waveDmg=0;waveComp=director.beginWave().comp;
 wave++;const boss=wave==6,n=boss?1:Math.min(1+(wave>>1),3),others=Object.keys(COMP);
 for(let i=0;i<n;i++){const kind=i<2?waveComp:others[Math.random()*4|0];
-const e=fighter(knight(boss?0x1d1420:COMP[kind][1],boss?1.45:1),boss?480:55+wave*10);e.boss=boss;e.arch=boss?{...ARCHETYPES.boss}:ARCHETYPES[kind];e.tele=teleRing();const a=yaw+(i-(n-1)/2)*.5;e.g.position.set(P.g.position.x+Math.sin(a)*9,0,P.g.position.z+Math.cos(a)*9);clamp(e);E.push(e)}
+const e=fighter(knight(boss?0x1d1420:COMP[kind][1],boss?1.45:1),boss?420:55+wave*10);e.boss=boss;e.arch=boss?{...ARCHETYPES.boss}:ARCHETYPES[kind];e.tele=teleRing();const a=yaw+(i-(n-1)/2)*.5;e.g.position.set(P.g.position.x+Math.sin(a)*9,0,P.g.position.z+Math.cos(a)*9);clamp(e);E.push(e)}
 say(boss?'الزعيم: الفارس الأسود':'الموجة '+wave+' · '+COMP[waveComp][0])}
 function clamp(f){const p=f.g.position,d=Math.hypot(p.x,p.z);if(d>15){p.x*=15/d;p.z*=15/d}}
 const fw=a=>new V(Math.sin(a),0,Math.cos(a));
@@ -313,10 +317,10 @@ if(v==P&&v.t<.25){
 src.act='hurt';src.t=-1.4;src.chain=0;src.mem.plan=[];v.st=100;momentum=clamp01(momentum+MOMENTUM.onPerfectParry);director.record('parry');rageG=Math.min(100,rageG+34);
 say('رد مثالي!',1);burst(p,0xffffff,50);ring(v.g.position,3.5,0xffffff);ring(v.g.position,5.5,0x8fd8ff);snd(1500,.35,'triangle',.16);snd(2250,.5,'sine',.12);stop=.16;slowT=.5;shake=.35;return}
 if(!a.br){burst(p,0xfff0b0,12);snd(900,.15,'triangle',.12);shake=.15;if(v!=P)v.t=.3;if(v==P){v.st-=d;d*=.15;if(v.st<0){v.st=0;v.act='hurt';v.t=-.4}}else return}}
-v.hp-=d;v.flash=.15;v.kb.copy(fw(to(src,v))).multiplyScalar(a.br?9:4.5);
+v.hp-=d;v.flash=.15;v.hkT=0;v.hkA=(a.br?1:.6)*(Math.random()<.5?1:-1);v.kb.copy(fw(to(src,v))).multiplyScalar(a.br?9:4.5);
 if(!(v.boss&&!a.br)&&v.act!='block'){v.act='hurt';v.t=0}
 burst(p,0xff4b55,a.br?28:14);decal('slash',v.g.position,a.br?2.6:1.6,0x3a2015,.75);snd(a.br?130:240,.2,'sawtooth',.14);stop=a.hs||(a.br?.12:.06);shake=a.br?.4:.2;if(a.launch&&v!=P&&!v.boss&&v.hp>0){v.air=.9;v.jug=0}
-if(src==P){rageG=Math.min(100,rageG+2);combo++;comboT=2;score+=Math.round(d)*(1+(combo>>2))}else{combo=0;stats.hit=(stats.hit||0)+1;waveDmg+=d;momentum=clamp01(momentum+MOMENTUM.onEnemyHit)}
+if(src==P){rageG=Math.min(100,rageG+2);combo++;comboT=2;score+=Math.round(d)*(1+(combo>>2))}else{combo=0;caT=.4;stats.hit=(stats.hit||0)+1;waveDmg+=d;momentum=clamp01(momentum+MOMENTUM.onEnemyHit)}
 if(v.hp<=0){v.act='dead';v.t=0;if(v!=P){P.hp=Math.min(P.max,P.hp+14)}else{state='over';end('سقطت في المعركة')}}}
 function end(t){director.endWave(waveDmg/P.max);saveQ();document.exitPointerLock&&document.exitPointerLock();setTimeout(()=>{$('menu').style.display='flex';$('menu').querySelector('h1').textContent=t;$('menu').querySelector('p').textContent='نقاطك: '+score;$('go').textContent='العب مرة أخرى'},1300)}
 // ===== دماغ العدو: القرار في ai.ts (Utility + شجرة سلوك + GOAP) والتنفيذ هنا =====
@@ -354,6 +358,20 @@ if(g=='parry'){f.act='block';f.t=0;f.riposte=Math.random()<A.guard+.2;advancePla
 if(g=='dodge'){f.act='dodge';f.t=0;f.dv.copy(fw(a+Math.PI+(Math.random()<.5?1:-1)*rnd(.5,1.2))).multiplyScalar(f.boss?9:7);puff(p,5,3);snd(260,.18,'sine',.07);advancePlan(f.mem,g);return true}
 if(g=='taunt'){f.act='taunt';f.t=0;momentum=clamp01(momentum+MOMENTUM.onTaunt);ring(p,2.2,0xff5533);snd(110,.5,'sawtooth',.1);advancePlan(f.mem,g);return false}
 p.addScaledVector(fw(a+1.57),(E.indexOf(f)%2?1:-1)*.8*dt);return true}
+// Two-Bone IK تحليلي: يضع اليد على الهدف (بإحداثيات الجذع نسبةً للكتف) — يُستعمل لذراع الترس عند الصد
+function ik2(sh,el,l1,l2,tx,ty,tz){const n=Math.hypot(tx,ty,tz)||1,d=Math.min(l1+l2-.01,Math.max(Math.abs(l1-l2)+.01,n));
+const th=-Math.acos(Math.max(-1,Math.min(1,-ty/n))),al=Math.acos((l1*l1+d*d-l2*l2)/(2*l1*d)),ga=Math.acos((l1*l1+l2*l2-d*d)/(2*l1*l2));
+sh.rotation.set(th+al,Math.atan2(tx,tz),0);el.rotation.x=-(Math.PI-ga)}
+// الوشاح: سلسلة Verlet من 3 نقاط (جاذبية + قصور ذاتي + منع اختراق الظهر) تُحوَّل إلى زوايا العظام الثلاث
+const cA=new V(),cT=new V();
+function capeSim(f,dt){const L=.4167*f.sc,c=f.cv||(f.cv=[0,1,2].map(()=>({p:new V(),o:new V()})));f.capes[0].getWorldPosition(cA);
+const yw=f.g.rotation.y,fx=Math.sin(yw),fz=Math.cos(yw);
+if(!f.cvOk||c[0].p.distanceToSquared(cA)>9){f.cvOk=1;c.forEach((q,i)=>{q.p.set(cA.x-fx*.1*(i+1),cA.y-L*(i+1),cA.z-fz*.1*(i+1));q.o.copy(q.p)})}
+let prev=cA;c.forEach((q,i)=>{cT.copy(q.p).sub(q.o).multiplyScalar(.88);q.o.copy(q.p);q.p.add(cT);q.p.y-=16*dt*dt*f.sc;
+cT.copy(q.p).sub(prev);q.p.copy(prev).addScaledVector(cT,L/(cT.length()||1));
+const z=(q.p.x-cA.x)*fx+(q.p.z-cA.z)*fz,lim=-.07*(i+1)*f.sc;if(z>lim){q.p.x+=fx*(lim-z);q.p.z+=fz*(lim-z)}
+if(q.p.y<.06)q.p.y=.06;prev=q.p});
+let pa=0,pv=cA;c.forEach((q,i)=>{const a=Math.atan2(-((q.p.x-pv.x)*fx+(q.p.z-pv.z)*fz),-(q.p.y-pv.y));f.capes[i].rotation.x=a-pa-(i?0:f.lean);pa=a;pv=q.p})}
 function update(f,dt){
 f.t+=dt;const p=f.g.position;let goal=[-.5,-.2,.3,0],rate=12,moving=false;
 p.addScaledVector(f.kb,dt);f.kb.multiplyScalar(Math.exp(-8*dt));f.slow-=dt;
@@ -382,7 +400,7 @@ if(f.act=='skill')goal=cast(f,dt);
 if(f.act=='block')goal=[-1.35,.6,-.1,.25];
 if(f.act=='taunt')goal=[-2.9,0,.2,0];
 if(f.act=='hurt'){goal=[.3,-.8,.6,-.4];if(f.t>.3)f.act='idle'}
-if(f.act=='roll'){p.addScaledVector(fw(f.g.rotation.y),10*dt);f.body.rotation.x=Math.min(1,f.t/.45)*Math.PI*2;f.body.position.y=1-.45*Math.sin(Math.min(1,f.t/.45)*Math.PI);if(f.t>.45){f.act='idle';f.body.rotation.x=0;f.body.position.y=1}}
+if(f.act=='roll'){p.addScaledVector(fw(f.g.rotation.y),10*dt);f.body.rotation.x=Math.min(1,f.t/.45)*Math.PI*2;f.body.position.y=1-.45*Math.sin(Math.min(1,f.t/.45)*Math.PI);if(f.t>.45){f.act='idle';f.body.rotation.x=0;f.body.position.y=1;puff(p,5,2.5)}}
 if(f.act=='dead'){f.g.rotation.x=-Math.min(1,f.t*2)*1.5;f.g.position.y=.3*Math.min(1,f.t*2)-Math.max(0,f.t-1.5)}
 const ease=1-Math.exp(-rate*1.9*dt);f.mid=f.mid.map((v,i)=>v+(goal[i]-v)*ease);f.pose=f.pose.map((v,i)=>v+(f.mid[i]-v)*ease);
 const q=f.pose;const atk=f.act=='atk',wind=atk&&f.t<f.atk.t[0]*f.wm,el=atk?(wind?1.3:.1):f.act=='block'?1:.5;
@@ -392,15 +410,21 @@ const w=f.walk,st=moving?Math.sin(w):0,c=moving?Math.cos(w):0,br=Math.sin(f.time
 f.arm.rotation.set(q[0]+st*.15+br*.035,q[1],0);f.sw.rotation.x=q[2]+f.bend;
 f.elbows[0].rotation.x=-f.bend;f.elbows[1].rotation.x=f.act=='block'?-.3:-.45-Math.max(0,st)*.4;
 f.lean+=((atk?(wind?-.12:.3):moving?.17:f.act=='hurt'?-.3:.03)-f.lean)*Math.min(1,10*dt);
-f.torso.rotation.set(f.lean+br*.012,q[3]+st*.14,moving?c*.04:0);
+// Head Look-At بحدود دوران ±1 راديان + ارتجاج إجرائي للجذع والرأس عند تلقي الضربة (نابض مخمَّد)
+const tg=f==P?near():P,hk=f.hkT<1?Math.exp(-7*f.hkT)*Math.cos(20*f.hkT)*f.hkA:0;f.hkT+=dt;
+let hy=0;if(tg&&tg.hp>0&&f.act!='dead'&&f.act!='roll')hy=Math.max(-1,Math.min(1,diff(to(f,tg),f.g.rotation.y)-f.torso.rotation.y));
+f.head.rotation.y+=(hy-f.head.rotation.y)*Math.min(1,9*dt);f.head.rotation.x=-Math.abs(hk)*.45;f.head.rotation.z=hk*.35;
+f.torso.rotation.set(f.lean+br*.012-Math.abs(hk)*.3,q[3]+st*.14+hk*.25,moving?c*.04:0);
 f.shield.rotation.set((f.act=='block'?-1.2:-.2)-st*.4,f.act=='block'?-.5:0,0);
+if(f.act=='block'&&tg&&tg.hp>0){const rel=Math.max(-.9,Math.min(.9,diff(to(f,tg),f.g.rotation.y)-f.torso.rotation.y));ik2(f.shield,f.elbows[1],.38,.31,-.36+Math.sin(rel)*.3,.11,.42)}
 const lg=moving?[st*.7,-st*.7,Math.max(0,-c)*1.2+.08,Math.max(0,c)*1.2+.08]:atk?[-.55,.4,.6,.25]:[-.12,.14,.18,.12];
 f.legs.forEach((l,i)=>{l.rotation.x+=(lg[i]-l.rotation.x)*k;f.knees[i].rotation.x+=(lg[i+2]-f.knees[i].rotation.x)*k});
-if(f.act!='roll'&&f.act!='skill'&&f.act!='dead')f.body.position.y+=((moving?.95+Math.abs(c)*.09:atk?.9:.98+br*.012)-f.body.position.y)*k;
-f.cape.rotation.x+=((moving||f.act=='roll'?.65:.08)+Math.sin(f.time*(moving?11:2.5))*(moving?.12:.04)-f.cape.rotation.x)*Math.min(1,7*dt);
+if(f.act!='roll'&&f.act!='skill'&&f.act!='dead'){ // Foot planting: ارتفاع الجسم يُحسب من وضع الساقين حتى تلامس أخفض قدم الأرض
+let h=0;f.legs.forEach((l,i)=>{h=Math.max(h,Math.cos(l.rotation.x)*.45+Math.cos(l.rotation.x+f.knees[i].rotation.x)*.56)});f.body.position.y+=(h-.03+br*.012-f.body.position.y)*k}
+capeSim(f,dt);
 f.flash-=dt;const warn=f!=P&&f.act=='atk'&&f.t<f.atk.t[0]*f.wm;
 f.cloth.emissive.setHex(f.flash>0?0xffffff:f==P&&ultT>0?0x7a5a10:f==P&&f.rage>0?0xb0400c:warn&&Math.sin(f.t*30)>0?0xff5500:f.boss&&f.phase>2?0x4a0808:0);
-if(f.tele){const T=f.tele,hitT=f.act=='atk'?f.atk.t[0]*f.wm+f.atk.t[1]*.4:0,on=f.act=='atk'&&f.t<hitT;T.visible=on;if(on){const k=f.t/hitT,now=hitT-f.t<.25&&!f.feint;T.position.set(p.x,.07,p.z);T.scale.setScalar((1.5*f.sc+1.2)*(2.2-1.2*k));T.material.color.setHex(now?0xffffff:f.atk.br?0xd04cff:0xff7a20);T.material.opacity=.3+.65*k;if(now&&!f.cue){f.cue=1;snd(f.atk.br?700:1100,.06,'square',.06)}}}
+if(f.tele){const T=f.tele,hitT=f.act=='atk'?f.atk.t[0]*f.wm+f.atk.t[1]*.4:0,on=f.act=='atk'&&f.t<hitT;T.visible=on;if(on){const k=f.t/hitT,now=hitT-f.t<.25&&!f.feint;T.position.set(p.x,.07,p.z);T.scale.setScalar((1.5*f.sc+1.2)*(2.2-1.2*k));T.material.color.setHex(now?0xffffff:f.atk.br?0xd04cff:0xff7a20);T.material.opacity=.25+.5*k;if(now&&!f.cue){f.cue=1;snd(f.atk.br?700:1100,.06,'square',.06)}}}
 if(f.act!='dead')clamp(f)}
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.04,(now-last)/1000);last=now;tick(dt,now);renderBlur();root.dataset.sceneReady='1'}
@@ -412,7 +436,7 @@ if(P&&state!='pause'){
 if(stop>0)stop-=dt;else{
 if(state=='play')fadeDecals(dt);imap.clear();E.forEach(e=>e.hp>0&&imap.stamp(e.g.position.x,e.g.position.z));momentum=stepMomentum(momentum,dt);
 update(P,dt);const edt=dt*(ultT>0?.3:1);E.forEach(f=>update(f,edt));
-if(ultT>0){ultT-=dt;P.st=100}
+if(ultT>0){ultT-=dt;P.st=100}caT=Math.max(0,caT-dt);
 for(let i=fields.length-1;i>=0;i--){const q=fields[i];q.t-=dt;if((q.k-=dt)<0){q.k=.6;ring(q,5.5,0xff6a20)}for(const e of E)if(e.hp>0&&Math.hypot(e.g.position.x-q.x,e.g.position.z-q.z)<6)e.slow=.25;if(q.t<=0)fields.splice(i,1)}
 for(const o of ghosts)if(o.t>0){o.t-=dt;o.m.material.opacity=o.t/.35*.5;if(o.t<=0)o.m.visible=false}
 const all=[P,...E.filter(e=>e.hp>0)];all.forEach((a,i)=>all.slice(i+1).forEach(b=>{const d=b.g.position.clone().sub(a.g.position);d.y=0;const l=d.length(),m=(a.sc+b.sc)*.45;if(l<m&&l>0){d.multiplyScalar((m-l)/l/2);a.g.position.sub(d);b.g.position.add(d)}}));
@@ -447,21 +471,47 @@ fragmentShader:'uniform sampler2D cur,prev;uniform float k;varying vec2 u;void m
 const mbQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mbMat),mbCopy=new THREE.MeshBasicMaterial({depthTest:false,depthWrite:false,fog:false});
 mbScene=new THREE.Scene();mbScene.add(mbQuad);
 addEventListener('keydown',e=>{if(e.code=='KeyM'&&!e.repeat)mbOn=!mbOn});
+// ===== سلسلة Post-Processing خفيفة (كل المرشحات بربع الدقة ما عدا الدمج النهائي) =====
+// (1) Bloom انتقائي للمعان العالي (2) God Rays من قرص الشمس (3) Chromatic Aberration عند الضرر (4) Vignette + Film Grain (5) ACES (6) Motion Blur
+// SSAO محذوف عمداً: يحتاج نسيج عمق لا يجتمع مع MSAA في r128 ويكلّف ~2ms على الموبايل — الأداء أولاً؛ البديل ظلال التلامس من خريطة الظل وإضاءة البيئة.
+// Shadow Cascade للزعيم محذوف لنفس السبب (ممر ظل ثانٍ كامل)؛ البديل خريطة ظل واحدة عالية الدقة تغطي الساحة.
+const FSV='varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}';
+const pass=(fs,un)=>new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:un,vertexShader:FSV,fragmentShader:'varying vec2 u;'+fs});
+const pxExtract=pass(`uniform sampler2D src;uniform vec2 px;void main(){vec3 c=(texture2D(src,u+px*vec2(-1.,-1.)).rgb+texture2D(src,u+px*vec2(1.,-1.)).rgb+texture2D(src,u+px*vec2(-1.,1.)).rgb+texture2D(src,u+px*vec2(1.,1.)).rgb)*.25;float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(.7,1.05,l),1.);}`,{src:{value:null},px:{value:new THREE.Vector2()}});
+const pxBlur=pass(`uniform sampler2D src;uniform vec2 d;void main(){vec3 c=texture2D(src,u).rgb*.227;c+=(texture2D(src,u+d*1.385).rgb+texture2D(src,u-d*1.385).rgb)*.316;c+=(texture2D(src,u+d*3.231).rgb+texture2D(src,u-d*3.231).rgb)*.07;gl_FragColor=vec4(c,1.);}`,{src:{value:null},d:{value:new THREE.Vector2()}});
+const pxRays=pass(`uniform sampler2D src;uniform vec2 sun;uniform float amt;void main(){vec2 d=(u-sun)*.045,q=u;vec3 c=vec3(0.);float w=1.;for(int i=0;i<20;i++){c+=texture2D(src,q).rgb*w;w*=.94;q-=d;}gl_FragColor=vec4(c*amt*.035,1.);}`,{src:{value:null},sun:{value:new THREE.Vector2()},amt:{value:0}});
+const pxFinal=pass(`uniform sampler2D cur,bloom,rays,prev;uniform float k,ca,time,grain,exposure,rayK;
+vec3 aces(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){vec2 c=u-.5;vec3 s=texture2D(cur,u).rgb;if(ca>0.){s.r=texture2D(cur,u+c*ca).r;s.b=texture2D(cur,u-c*ca).b;}
+s+=texture2D(bloom,u).rgb*.35+texture2D(rays,u).rgb*rayK;
+s=pow(aces(pow(max(s,0.),vec3(2.2))*exposure),vec3(1./2.2));
+s*=1.-dot(c,c)*.6;
+s+=(fract(sin(dot(u*vec2(917.,613.)+time,vec2(12.9898,78.233)))*43758.5453)-.5)*grain;
+gl_FragColor=vec4(mix(s,texture2D(prev,u).rgb,k),1.);}`,{cur:{value:null},bloom:{value:null},rays:{value:null},prev:{value:null},k:{value:0},ca:{value:0},time:{value:0},grain:{value:.03},exposure:{value:1.2},rayK:{value:0}});
+let qA=null,qB=null,qC=null;const SUNPOS=new V(-30,9,60),sunV=new V(),calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const run=(m,t)=>{mbQuad.material=m;R.setRenderTarget(t);R.render(mbScene,mbCam)};
+function freeTargets(){[mbA,mbB,mbC,qA,qB,qC].forEach(t=>t&&t.dispose());mbA=mbB=mbC=qA=qB=qC=null}
 function renderBlur(){const now=performance.now(),dt=Math.min(.1,(now-mbLast)/1000)||.016;mbLast=now;
 const move=mbPos.distanceTo(C.position)/dt,turnV=(Math.abs(diff(yaw,mbYaw))+Math.abs(pitch-mbPitch))/dt;mbPos.copy(C.position);mbYaw=yaw;mbPitch=pitch;
-if(!mbOn||state!='play'){mbK=0;R.render(S,C);return}
-R.getDrawingBufferSize(mbSize);const w=mbSize.x,h=mbSize.y;
-if(!mbA||mbA.width!=w||mbA.height!=h){if(mbA){mbA.dispose();mbB.dispose();mbC.dispose()}
-mbC=R.capabilities.isWebGL2?new THREE.WebGLMultisampleRenderTarget(w,h):new THREE.WebGLRenderTarget(w,h);
-mbA=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});mbB=mbA.clone();mbK=-1}
+R.getDrawingBufferSize(mbSize);const w=mbSize.x,h=mbSize.y,qw=Math.max(2,w>>2),qh=Math.max(2,h>>2);
+if(!mbA||mbA.width!=w||mbA.height!=h){freeTargets();
+const hdr=R.capabilities.isWebGL2&&!!R.extensions.get('EXT_color_buffer_float'),o={type:hdr?THREE.HalfFloatType:THREE.UnsignedByteType};
+mbC=R.capabilities.isWebGL2?new THREE.WebGLMultisampleRenderTarget(w,h,o):new THREE.WebGLRenderTarget(w,h,o);
+mbA=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});mbB=mbA.clone();
+qA=new THREE.WebGLRenderTarget(qw,qh,{depthBuffer:false,type:o.type});qB=qA.clone();qC=qA.clone();mbK=-1}
+const blurOn=mbOn&&state=='play';
 let want=Math.min(.6,Math.max(0,move-4)*.04+Math.max(0,turnV-1)*.18);if(P&&(P.act=='roll'||P.act=='skill'))want=Math.max(want,.45);
-const first=mbK<0;mbK=first?0:mbK+(want-mbK)*Math.min(1,dt*12);
+const first=mbK<0;mbK=first||!blurOn?0:mbK+(want-mbK)*Math.min(1,dt*12);
 R.setRenderTarget(mbC);R.render(S,C);
-mbQuad.material=mbMat;mbMat.uniforms.cur.value=mbC.texture;mbMat.uniforms.prev.value=mbB.texture;mbMat.uniforms.k.value=first?0:Math.pow(mbK,dt*60);
-if(mbK<.02)mbMat.uniforms.k.value=0;
-R.setRenderTarget(mbA);R.render(mbScene,mbCam);
-mbCopy.map=mbA.texture;mbQuad.material=mbCopy;R.setRenderTarget(null);R.render(mbScene,mbCam);
-[mbA,mbB]=[mbB,mbA]}
+pxExtract.uniforms.src.value=mbC.texture;pxExtract.uniforms.px.value.set(1/w,1/h);run(pxExtract,qA);
+// God Rays: فقط حين يكون قرص الشمس أمام الكاميرا
+sunV.copy(SUNPOS).project(C);const amt=sunV.z<1?Math.max(0,1-Math.hypot(sunV.x,sunV.y)*.55):0;
+if(amt>0){pxRays.uniforms.src.value=qA.texture;pxRays.uniforms.sun.value.set(sunV.x*.5+.5,sunV.y*.5+.5);pxRays.uniforms.amt.value=amt;run(pxRays,qC)}
+pxBlur.uniforms.src.value=qA.texture;pxBlur.uniforms.d.value.set(1/qw,0);run(pxBlur,qB);
+pxBlur.uniforms.src.value=qB.texture;pxBlur.uniforms.d.value.set(0,1/qh);run(pxBlur,qA);
+const U=pxFinal.uniforms;U.cur.value=mbC.texture;U.bloom.value=qA.texture;U.rays.value=qC.texture;U.rayK.value=amt>0?1:0;U.prev.value=mbB.texture;
+U.ca.value=calm?0:caT*.045;U.time.value=calm?0:now%1000;U.k.value=first||mbK<.02?0:Math.pow(mbK,dt*60);
+if(blurOn){run(pxFinal,mbA);mbCopy.map=mbA.texture;run(mbCopy,null);[mbA,mbB]=[mbB,mbA]}else{U.k.value=0;run(pxFinal,null)}}
 let mbC=null;
 // إخفاء مؤشر الماوس أثناء اللعب فقط (حتى لو المتصفح رفض قفل المؤشر)، ويظهر في القائمة والإيقاف
 (function cur(){const c=state=='play'?'none':'default';if(cv.style.cursor!=c)cv.style.cursor=c;requestAnimationFrame(cur)})();
@@ -494,5 +544,5 @@ if(document.pointerLockElement==cv&&document.exitPointerLock)document.exitPointe
 $('go').onclick=null;$('ult').onpointerdown=null;J.onpointerdown=J.onpointermove=J.onpointerup=J.onpointercancel=null;
 document.querySelectorAll('#btns button,#skills button').forEach(b=>{b.onpointerdown=b.onpointerup=b.onpointercancel=b.onpointerleave=null});
 try{ac&&ac.close()}catch(e){}
-decalRT.dispose();R.dispose();R.forceContextLoss();cv.remove();delete root.dataset.sceneReady};
+decalRT.dispose();freeTargets();R.dispose();R.forceContextLoss();cv.remove();delete root.dataset.sceneReady};
 }
