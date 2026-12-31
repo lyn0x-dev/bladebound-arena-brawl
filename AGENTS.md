@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The game is built on three.js with the `3d-game` skill. Before any change to the game, its rendering or its performance, small fixes included, read that skill when it is in your skill list. Why: flicker, freezes and lag in a three.js scene have causes that the obvious fix misses.
+- The game is one imperative program in `src/game/startGame.ts` (type-checking off), migrated as-is from a single HTML page; it is not React Three Fiber. `three` stays pinned to 0.128.0. Why: the code uses r128 APIs (RGBEFormat/RGBEEncoding, WebGLMultisampleRenderTarget, `encoding`) that later versions removed.
+- The `/` route renders the HUD/menu markup and loads the game in an effect; the game finds those elements by id and mutates them directly. Keep the ids and structure in sync with `startGame.ts`. Why: React does not own that state.
+- `startGame(root)` returns its own teardown; every window/document listener and animation loop added to it must go through its tracked helpers. Why: remounts and hot reloads otherwise leave duplicate loops and WebGL contexts.

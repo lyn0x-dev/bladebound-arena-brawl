@@ -1,0 +1,104 @@
+{
+  "source": "code-archive",
+  "artifact": "ساحة_السيف_HDRI_3.zip (single file: ساحة_السيف_HDRI (3).html)",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "One self-contained HTML page: three.js r128 third-person sword arena game (HUD, menu, touch controls, skills, WebAudio sound, motion blur)",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "schema",
+      "source": "none detected (no database calls in source)",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "records",
+      "source": "none detected (score is in-memory only)",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "auth identities",
+      "source": "none detected",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "authorization",
+      "source": "none detected",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "uploaded file bytes",
+      "source": "none; all textures, sky and sounds are generated in code",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "external providers",
+      "source": "Google Fonts (Reem Kufi, Tajawal) stylesheet; three.js r128 from cdnjs",
+      "outcome": "preserve fonts link; replace CDN script with npm three@0.128.0",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "public endpoints",
+      "source": "none",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "callbacks",
+      "source": "none",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "webhooks",
+      "source": "none",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "schedules",
+      "source": "none",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "secrets",
+      "source": "none required",
+      "outcome": "not-applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "cutover",
+      "source": "standalone HTML file, no hosted URL known",
+      "outcome": "publish from Lovable when the user chooses",
+      "status": "pending-user",
+      "next_action": "User publishes the app"
+    },
+    {
+      "capability": "verification",
+      "source": "-",
+      "outcome": "Build OK; browser check at 1280x800 and 390x844 touch: menu, start, wave 1 spawns, skill cooldown, touch controls. Not checkable in sandbox: frame rate, sound, pointer lock.",
+      "status": "verified",
+      "next_action": null
+    }
+  ]
+}

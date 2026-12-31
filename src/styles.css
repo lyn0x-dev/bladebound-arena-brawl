@@ -32,6 +32,8 @@
  */
 
 @theme inline {
+  --font-sans: "Tajawal", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Reem Kufi", "Tajawal", sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -154,5 +156,143 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+  }
+}
+
+/*
+ * ساحة السيف: the game's original page styles, scoped to its wrapper.
+ * Sizes assume content-box, as in the original page.
+ */
+.sword-arena {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #241c3d;
+  color: #fff4df;
+  font-family: var(--font-sans);
+  line-height: normal;
+  touch-action: none;
+  user-select: none;
+}
+.sword-arena,
+.sword-arena * {
+  box-sizing: content-box;
+}
+.sword-arena canvas {
+  display: block;
+}
+.sword-arena .a {
+  position: fixed;
+}
+.sword-arena #hud {
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+.sword-arena .bar {
+  width: min(42vw, 300px);
+  height: 12px;
+  background: #0006;
+  border: 1px solid #e9b96a;
+  margin-top: 6px;
+}
+.sword-arena .bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: #d8434e;
+}
+.sword-arena #st {
+  background: #4fc3a1;
+}
+.sword-arena #msg {
+  top: 22%;
+  width: 100%;
+  text-align: center;
+  font: 700 clamp(26px, 6vw, 54px) var(--font-display);
+  text-shadow: 0 3px 0 #7a1f2b;
+  pointer-events: none;
+}
+.sword-arena #menu {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #1a1230cc;
+  padding: 20px;
+  z-index: 5;
+}
+.sword-arena h1 {
+  font: 700 clamp(44px, 11vw, 96px) var(--font-display);
+  margin: 0;
+  color: #ffc867;
+}
+.sword-arena button {
+  font: 800 18px var(--font-sans);
+  background: #d8434e;
+  color: #fff;
+  border: 2px solid #ffc867;
+  padding: 12px 34px;
+  cursor: pointer;
+}
+.sword-arena p {
+  line-height: 1.9;
+  max-width: 34em;
+  margin: 1em 0;
+}
+.sword-arena #touch {
+  display: none;
+}
+.sword-arena #joy {
+  left: 20px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: #fff2;
+  border: 1px solid #fff6;
+}
+.sword-arena #btns {
+  right: 14px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: 72px 72px;
+  gap: 10px;
+}
+.sword-arena #btns button {
+  height: 72px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 15px;
+  background: #1a1230bb;
+}
+.sword-arena #skills {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 6px;
+  direction: ltr;
+}
+.sword-arena #skills button {
+  width: 62px;
+  height: 66px;
+  padding: 0;
+  font-size: 13px;
+  border-width: 2px;
+}
+@media (pointer: coarse) {
+  .sword-arena #touch {
+    display: block;
+  }
+  .sword-arena #skills {
+    bottom: calc(196px + env(safe-area-inset-bottom, 0px));
   }
 }
