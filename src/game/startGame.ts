@@ -130,8 +130,19 @@ let hist=[];
 const ATK={a:{w:[-1.5,-1.8,1.3,-.7],e:[-1.3,1,1.4,.7],t:[.14,.12,.18],d:14,st:10},
 b:{w:[-1.5,1.1,1.3,.8],e:[-1.4,-1.7,1.4,-.6],t:[.12,.12,.18],d:16,st:10},
 c:{w:[-2.9,-.2,.3,-.2],e:[-.6,.1,1.2,.2],t:[.2,.12,.3],d:26,st:14},
-h:{w:[-3.1,-.6,.2,-1],e:[-.5,.3,1.3,.6],t:[.42,.13,.35],d:40,st:28,br:1}};
-const SK=[{n:'إعصار',cd:7,t:.7,d:35},{n:'اندفاع',cd:5,t:.35,d:32},{n:'زلزال',cd:12,t:.9,d:48},{n:'روح المحارب',cd:20,t:.5,d:0},{n:'انتقال',cd:8,t:.45,d:30}];
+h:{w:[-3.1,-.6,.2,-1],e:[-.5,.3,1.3,.6],t:[.42,.13,.35],d:40,st:28,br:1},
+// شجرة الكومبو: L→L→H تنتهي بالضربة القاضية (f) التي ترفع العدو في الهواء، و L→H→مهارة تقوّي المهارة
+f:{w:[-3.1,.5,.2,.9],e:[-.4,-.6,1.4,-.7],t:[.26,.12,.4],d:52,st:22,br:1,launch:1}};
+// Hitstop متغير حسب الضربة (80–160ms)
+ATK.a.hs=.08;ATK.b.hs=.09;ATK.c.hs=.12;ATK.h.hs=.14;ATK.f.hs=.16;
+const SK=[{n:'إعصار',cd:7,t:.7,d:28},{n:'اندفاع',cd:5,t:.35,d:32},{n:'زلزال',cd:12,t:.9,d:48},{n:'شحن زائد',cd:16,t:.5,d:0},{n:'خاطفة',cd:8,t:.45,d:34}];
+// ===== عدّاد الغضب + الضربة القصوى (Ultimate): تصوير بطيء للأعداء + تحمّل لا نهائي 3 ثوانٍ =====
+let rageG=0,ultT=0;const fields=[],stats={};
+function ult(){if(state!='play'||rageG<100||P.hp<=0)return;rageG=0;ultT=3;say('غضب المحارب!',1.2);ring(P.g.position,8,0xffd070);snd(220,.8,'sawtooth',.2);snd(660,.8,'triangle',.15);shake=.5}
+// Afterimage: ظل شبحي رخيص (مجسم واحد = draw call واحد) بدل نسخ الفارس كاملاً — اختيار أداء
+const ghostGeo=new THREE.LatheGeometry([[0,0],[.3,.1],[.34,.9],[.5,1.5],[.3,1.75],[.26,2.1],[0,2.35]].map(q=>new THREE.Vector2(q[0],q[1])),12),ghosts=[];
+function ghost(f){let o=ghosts.find(x=>x.t<=0);if(!o){if(ghosts.length>7)return;o={m:new THREE.Mesh(ghostGeo,new THREE.MeshBasicMaterial({color:0x7fc8ff,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false})),t:0};S.add(o.m);ghosts.push(o)}
+o.t=.35;o.m.visible=true;o.m.position.copy(f.g.position);o.m.position.y=0;o.m.rotation.y=f.g.rotation.y}
 const rings=[],skb=[...document.querySelectorAll('#skills button')];
 function ring(p,r,c){const o=new THREE.Mesh(new THREE.RingGeometry(.8,1,48),new THREE.MeshBasicMaterial({color:c,transparent:true,side:2,depthWrite:false}));o.rotation.x=-Math.PI/2;o.position.set(p.x,.08,p.z);S.add(o);rings.push({o,r,t:0})}
 // ===== Decals: آثار المعركة على الأرض =====
@@ -163,17 +174,40 @@ ep.set([f.x+Math.sin(k*9+i)*.35*k,f.y+.3+k*2.6,f.z+Math.cos(k*7+i*2)*.35*k],i*3)
 eg.attributes.position.needsUpdate=true;
 for(let i=puffs.length-1;i>=0;i--){const q=puffs[i];q.t-=dt;q.o.position.addScaledVector(q.v,dt);q.v.multiplyScalar(Math.max(0,1-3*dt));const k=1-q.t/q.max;q.o.scale.setScalar(.5+k*1.8);q.o.material.opacity=Math.max(0,.55*(1-k));if(q.t<=0){S.remove(q.o);q.o.material.dispose();puffs.splice(i,1)}}
 requestAnimationFrame(fx)})();}
-function skill(i){if(state!='play'||P.hp<=0||P.cds[i]>0||!['idle','block','atk'].includes(P.act))return;P.cds[i]=SK[i].cd;director.record('skill');P.act='skill';P.key=i;P.t=0;P.done=new Set();P.phase=0;const e=near();if(i==1)P.g.rotation.y=e&&e.g.position.distanceTo(P.g.position)<9?to(P,e):yaw;
-if(i==4){const p=P.g.position;burst(p.clone().setY(1),0xc08bff,30);if(e){yaw=to(P,e);p.copy(e.g.position).addScaledVector(fw(yaw),1.7)}else p.addScaledVector(fw(yaw),7);p.y=0;clamp(P);P.g.rotation.y=e?to(P,e):yaw;if(e)yaw=P.g.rotation.y;burst(p.clone().setY(1),0xc08bff,30)}
-if(i==3){P.hp=Math.min(P.max,P.hp+45);P.rage=7;ring(P.g.position,3,0x66ffb0);snd(440,.5,'triangle',.15);say('روح المحارب!',.9)}else snd(i==2?300:600,.4,'sawtooth',.12)}
-function area(r){for(const v of E)if(!P.done.has(v)&&v.g.position.distanceTo(P.g.position)<r+v.sc*.5){P.done.add(v);damage(P,v,{d:SK[P.key].d,br:1})}}
-function cast(f,dt){const i=f.key,t=f.t,p=f.g.position;let g=[-.5,-.2,.3,0];
-if(i==0){g=[-1.5,-1.4,1.45,0];f.body.rotation.y=t/SK[0].t*Math.PI*4;if(f.phase==0&&t>.15||f.phase==1&&t>.45){f.phase++;f.done.clear();area(3.4);ring(p,3.6,0xffd070);decal('slash',p,5,0x2a1710);puff(p,14,6)}}
-if(i==1){g=[-1.55,-.1,1.55,.2];p.addScaledVector(fw(f.g.rotation.y),20*dt);area(1.7);if(Math.random()<.8)burst(p.clone().setY(1),0x8fd8ff,2)}
-if(i==2){g=t<.45?[-3.1,-.2,.3,0]:[-.4,0,1.3,0];f.body.position.y=1+(t<.45?Math.sin(t/.45*Math.PI)*1.6:0);if(!f.phase&&t>.45){f.phase=1;area(6);ring(p,6.5,0xff7a30);decal('scorch',p,6,0x1c0c06,.85);decal('cracks',p,8,0x140906,.9);puff(p,28,9);burst(p.clone().setY(.3),0xffa040,60);shake=.7;snd(90,.6,'sawtooth',.25)}}
+// ===== المهارات المتشابكة (Combo-aware + Synergy) =====
+function skill(i){if(state!='play'||P.hp<=0)return;
+if(i==0&&P.act=='skill'&&P.key==0){P.ext=1;return} // ضغطة ثانية أثناء الإعصار = دوران ممتد
+if(i==3&&P.rage>0&&P.act!='skill'){P.rage=0;say('هدوء',.5);return} // إلغاء الشحن الزائد يدوياً
+if(P.cds[i]>0)return;
+const air=i==2&&(P.act=='roll'||P.act=='skill'&&P.key<2); // الزلزال يُفعّل من الجو (تدحرج/إعصار/اندفاع)
+const special=P.act=='atk'&&P.lh; // L → H → مهارة
+if(!air&&!['idle','block','atk'].includes(P.act))return;
+P.cds[i]=SK[i].cd*(special?.6:1);director.record('skill');P.act='skill';P.key=i;P.t=air?.3:0;P.done=new Set();P.phase=0;P.ext=0;P.gt=0;P.emp=(special?1.5:1)*(air?1.25:1);P.body.rotation.x=0;P.body.rotation.y=0;
+if(special)say('تشابك!',.6);
+const e=near(),ed=e?e.g.position.distanceTo(P.g.position):99;
+if(i==1){P.g.rotation.y=e&&ed<9?to(P,e):yaw;ghost(P)}
+if(i==4){const p=P.g.position;ghost(P);burst(p.clone().setY(1),0xc08bff,30);
+if(e&&ed<8){ // Blink Strike: اختفاء ثم ظهور خلف الهدف مع ضربة تلقائية؛ على هدف طائر أو مُبطَّأ: ضرر ×1.5 واسترجاع الاندفاع
+if(e.air>0||e.slow>0){P.emp*=1.5;P.cds[1]=0;say('ضربة خاطفة!',.6)}
+p.copy(e.g.position).addScaledVector(fw(e.g.rotation.y),-1.7*e.sc);p.y=0;clamp(P);P.g.rotation.y=to(P,e);yaw=P.g.rotation.y}
+else{P.key=1;P.g.rotation.y=yaw} // بلا هدف في 8م: تتحول إلى اندفاع
+burst(p.clone().setY(1),0xc08bff,30)}
+if(i==3){P.rage=8;ring(P.g.position,3,0xff7a30);snd(440,.5,'triangle',.15);say('شحن زائد!',.9)}else snd(i==2?300:600,.4,'sawtooth',.12)}
+function area(r){for(const v of E)if(!P.done.has(v)&&v.g.position.distanceTo(P.g.position)<r+v.sc*.5+(v.air>0?1.2:0)){P.done.add(v);damage(P,v,{d:SK[P.key].d*(P.emp||1),br:1,hs:.1})}}
+function cast(f,dt){const i=f.key,t=f.t,p=f.g.position;let g=[-.5,-.2,.3,0],dur=SK[i].t;
+if(i==0){ // إعصار: الإمساك أو الضغط مرتين يمدّ الدوران (يستنزف التحمّل)، ونهايته ترفع الأعداء لفتح الـ Air-Juggle
+if(t>.4&&(keys.Digit1||keys.sk0))f.ext=1;
+if(f.ext){dur=1.6;if(ultT<=0)P.st=Math.max(0,P.st-50*dt);if(P.st<=0)dur=Math.min(dur,Math.max(.7,t))}
+g=[-1.5,-1.4,1.45,0];f.body.rotation.y=t/.7*Math.PI*4;
+const n=Math.floor((t-.15)/.3)+1;if(t>.15&&f.phase<n){f.phase=n;f.done.clear();area(3.4);ring(p,3.6,0xffd070);decal('slash',p,5,0x2a1710);puff(p,14,6)}
+if(t>dur){for(const v of E)if(v.hp>0&&!v.boss&&v.g.position.distanceTo(p)<3.8){v.air=.9;v.jug=0}ring(p,4.6,0xfff0b0)}}
+if(i==1){g=[-1.55,-.1,1.55,.2];p.addScaledVector(fw(f.g.rotation.y),20*dt);area(1.7);if((f.gt+=dt)>.07){f.gt=0;ghost(f)}if(Math.random()<.8)burst(p.clone().setY(1),0x8fd8ff,2)}
+if(i==2){g=t<.45?[-3.1,-.2,.3,0]:[-.4,0,1.3,0];f.body.position.y=1+(t<.45?Math.sin(t/.45*Math.PI)*1.6:0);
+if(!f.phase&&t>.45){f.phase=1;area(6);ring(p,6.5,0xff7a30);decal('scorch',p,6,0x1c0c06,.85);decal('cracks',p,12,0xff6a20,.9,3.2);puff(p,28,9);burst(p.clone().setY(.3),0xffa040,60);shake=.7;snd(90,.6,'sawtooth',.25);
+fields.push({x:p.x,z:p.z,t:3,k:0})}} // حقل التصدعات: يبطئ الأعداء 3 ثوانٍ
 if(i==3)g=[-2.9,0,.2,0];
-if(i==4){g=t<.12?[-1.5,-1.8,1.3,-.7]:[-1.3,1,1.4,.7];if(!f.phase&&t>.12){f.phase=1;area(3.2);for(const v of f.done)v.kb.multiplyScalar(2.5);ring(p,4,0xc08bff);decal('scorch',p,4,0x2c1248,.7);shake=.45}}
-if(t>SK[i].t){f.act='idle';f.body.rotation.y=0;f.body.position.y=1}return g}
+if(i==4){f.g.visible=t>.07;g=t<.12?[-1.5,-1.8,1.3,-.7]:[-1.3,1,1.4,.7];if(!f.phase&&t>.12){f.phase=1;area(3.2);for(const v of f.done)v.kb.multiplyScalar(2.5);ring(p,4,0xc08bff);decal('scorch',p,4,0x2c1248,.7);shake=.45}}
+if(t>dur){f.act='idle';f.body.rotation.y=0;f.body.position.y=1;f.g.visible=true}return g}
 let pitch=.3,mouseUsed=false,everLocked=false,lockFailed=false,P,E=[],wave=0,state='menu',yaw=0,stop=0,shake=0,score=0,combo=0,comboT=0,msgT=0,nextT=0;
 const keys={},joy={x:0,y:0};
 // ===== أنظمة الذكاء: زخم عالمي + خريطة تأثير 8×8 + مخرج متكيف (Q-table محفوظ محلياً) =====
@@ -188,8 +222,8 @@ function teleRing(){const m=new THREE.Mesh(teleGeo,new THREE.MeshBasicMaterial({
 // تحرير ذاكرة الفارس كاملة (هندسة + خامات) لمنع التسريب بين الجولات
 function freeKnight(f){S.remove(f.g);f.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});if(f.tele){S.remove(f.tele);f.tele.material.dispose()}}
 function say(t,s=1.4){$('msg').textContent=t;msgT=s}
-function fighter(k,hp){return Object.assign(k,{hp,max:hp,st:100,act:'idle',t:0,cd:rnd(.6,1.6),atk:null,kb:new V(),flash:0,wm:1,mem:newMemory(),think:0,arch:ARCHETYPES.duelists,phase:1,dv:new V(),goal:'hold',chain:0})}
-function reset(){E.forEach(freeKnight);E=[];if(P)freeKnight(P);momentum=MOMENTUM.base;waveDmg=0;slowT=0;P=fighter(knight(0x2f6fd0,1),140);P.g.position.z=-5;P.cds=[0,0,0,0,0];P.rage=0;pitch=.3;clearDecals();rings.forEach(r=>S.remove(r.o));rings.length=0;wave=0;yaw=0;score=0;combo=0;hist=[];nextT=1;say('استعد!')}
+function fighter(k,hp){return Object.assign(k,{hp,max:hp,st:100,act:'idle',t:0,cd:rnd(.6,1.6),atk:null,kb:new V(),flash:0,slow:0,air:0,jug:0,lh:0,wm:1,mem:newMemory(),think:0,arch:ARCHETYPES.duelists,phase:1,dv:new V(),goal:'hold',chain:0})}
+function reset(){E.forEach(freeKnight);E=[];if(P)freeKnight(P);momentum=MOMENTUM.base;waveDmg=0;slowT=0;rageG=0;ultT=0;fields.length=0;ghosts.forEach(o=>{o.t=0;o.m.visible=false});P=fighter(knight(0x2f6fd0,1),140);P.g.position.z=-5;P.cds=[0,0,0,0,0];P.rage=0;pitch=.3;clearDecals();rings.forEach(r=>S.remove(r.o));rings.length=0;wave=0;yaw=0;score=0;combo=0;hist=[];nextT=1;say('استعد!')}
 function spawn(){
 // المخرج المتكيف: يقيّم الموجة السابقة ثم يختار تكوين الموجة الجديدة حسب أسلوب اللاعب
 if(wave>0){director.endWave(waveDmg/P.max);saveQ()}waveDmg=0;waveComp=director.beginWave().comp;
@@ -202,31 +236,36 @@ const fw=a=>new V(Math.sin(a),0,Math.cos(a));
 const diff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const to=(a,b)=>Math.atan2(b.g.position.x-a.g.position.x,b.g.position.z-a.g.position.z);
 const near=()=>E.filter(e=>e.hp>0).sort((a,b)=>a.g.position.distanceTo(P.g.position)-b.g.position.distanceTo(P.g.position))[0];
-function attack(f,k){f.act='atk';f.atk=ATK[k];f.key=k;f.t=0;f.hit=false;f.queue=false;f.cue=0;f.feint=0;f.wm=f==P?1:2.8*(1-.3*momentum)*(f.fast?.5:1);f.fast=0}
+function attack(f,k){f.act='atk';f.atk=ATK[k];f.key=k;f.t=0;f.hit=false;f.queue=false;f.cue=0;f.feint=0;f.lh=0;f.wm=f==P?1:2.8*(1-.3*momentum)*(f.fast?.5:1);f.fast=0}
 function press(k){if(state!='play'||P.hp<=0)return;
-if(k=='block'){if(P.act=='idle'){P.act='block';P.t=0;director.record('block')}return}
+if(k=='block'){if(P.act=='idle'||P.act=='skill'&&P.key==1){P.body.rotation.y=0;P.act='block';P.t=0;director.record('block')}return}
 if(k=='roll'){if(P.act!='roll'&&P.act!='hurt'&&P.st>=22){P.st-=22;P.act='roll';P.t=0;director.record('roll');const m=move();if(m.lengthSq())P.g.rotation.y=Math.atan2(m.x,m.z);snd(200,.2,'sine')}return}
-if(P.act=='atk'&&k=='light'){P.queue=true;return}
-if(P.act!='idle'&&P.act!='block')return;
-const key=k=='heavy'?'h':'a';if(P.st<ATK[key].st)return;P.st-=ATK[key].st;director.record(k=='heavy'?'heavy':'light');aim();attack(P,key)}
+if(P.act=='atk'){P.queue=k;return}
+// إلغاءات المهارة: الاندفاع → ضربة (ضرر +50%)، والتدحرج → ضربة بعد منتصفه (Roll-cancel)
+const dc=P.act=='skill'&&P.key==1&&P.t>.08,rc=P.act=='roll'&&P.t>.25;
+if(P.act!='idle'&&P.act!='block'&&!dc&&!rc)return;
+if(dc||rc){P.dashHit=dc?1:0;P.body.rotation.set(0,0,0);P.body.position.y=1}
+const key=k=='heavy'?'h':'a';if(ultT<=0){if(P.st<ATK[key].st)return;P.st-=ATK[key].st}director.record(k=='heavy'?'heavy':'light');aim();attack(P,key)}
 function aim(){const e=near(),close=e&&e.g.position.distanceTo(P.g.position)<4.5&&(!mouseUsed||Math.abs(diff(to(P,e),yaw))<1.6);P.g.rotation.y=close?to(P,e):yaw}
 function move(){const x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,y=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y;
 const m=fw(yaw).multiplyScalar(y).add(new V(-Math.cos(yaw),0,Math.sin(yaw)).multiplyScalar(x));if(m.length()>1)m.normalize();return m}
 function damage(src,v,a){
 if(v.hp<=0||v.act=='roll'||(v==P&&v.act=='skill')||v.act=='dodge'&&v.t<.25)return;
 const front=Math.abs(diff(to(v,src),v.g.rotation.y))<1.4,p=v.g.position.clone();p.y=1.5*v.sc;
-let d=a.d*(src==P?(P.rage>0?1.6:1):(src.boss?1.1:.55));
+let d=a.d*(src==P?(P.rage>0?2:1):(src.boss?1.1:.55));
+if(src==P&&P.dashHit&&a.w){d*=1.5;P.dashHit=0}
+if(v.air>0){d*=1.3;if((v.jug=(v.jug||0)+1)<4)v.air=Math.max(v.air,.55)} // Air-Juggle: الهدف الطائر يأخذ ضرراً أكبر ويبقى معلقاً
 if(v!=P&&v.act=='hurt'&&v.t<0)d*=1.5; // عدو مترنح بعد صد مثالي: ضرر مضاعف
 if(v.act=='block'&&front){
 if(v==P&&v.t<.25){
 // مكافأة الصد المثالي: ترنح طويل + تصوير بطيء + حلقات + نغمتان + كسر زخم الأعداء
-src.act='hurt';src.t=-1.4;src.chain=0;src.mem.plan=[];v.st=100;momentum=clamp01(momentum+MOMENTUM.onPerfectParry);director.record('parry');
+src.act='hurt';src.t=-1.4;src.chain=0;src.mem.plan=[];v.st=100;momentum=clamp01(momentum+MOMENTUM.onPerfectParry);director.record('parry');rageG=Math.min(100,rageG+34);
 say('رد مثالي!',1);burst(p,0xffffff,50);ring(v.g.position,3.5,0xffffff);ring(v.g.position,5.5,0x8fd8ff);snd(1500,.35,'triangle',.16);snd(2250,.5,'sine',.12);stop=.16;slowT=.5;shake=.35;return}
 if(!a.br){burst(p,0xfff0b0,12);snd(900,.15,'triangle',.12);shake=.15;if(v!=P)v.t=.3;if(v==P){v.st-=d;d*=.15;if(v.st<0){v.st=0;v.act='hurt';v.t=-.4}}else return}}
 v.hp-=d;v.flash=.15;v.kb.copy(fw(to(src,v))).multiplyScalar(a.br?9:4.5);
 if(!(v.boss&&!a.br)&&v.act!='block'){v.act='hurt';v.t=0}
-burst(p,0xff4b55,a.br?28:14);decal('slash',v.g.position,a.br?2.6:1.6,0x3a2015,.75);snd(a.br?130:240,.2,'sawtooth',.14);stop=a.br?.12:.06;shake=a.br?.4:.2;
-if(src==P){combo++;comboT=2;score+=Math.round(d)*(1+(combo>>2))}else{combo=0;waveDmg+=d;momentum=clamp01(momentum+MOMENTUM.onEnemyHit)}
+burst(p,0xff4b55,a.br?28:14);decal('slash',v.g.position,a.br?2.6:1.6,0x3a2015,.75);snd(a.br?130:240,.2,'sawtooth',.14);stop=a.hs||(a.br?.12:.06);shake=a.br?.4:.2;if(a.launch&&v!=P&&!v.boss&&v.hp>0){v.air=.9;v.jug=0}
+if(src==P){rageG=Math.min(100,rageG+2);combo++;comboT=2;score+=Math.round(d)*(1+(combo>>2))}else{combo=0;stats.hit=(stats.hit||0)+1;waveDmg+=d;momentum=clamp01(momentum+MOMENTUM.onEnemyHit)}
 if(v.hp<=0){v.act='dead';v.t=0;if(v!=P){P.hp=Math.min(P.max,P.hp+14)}else{state='over';end('سقطت في المعركة')}}}
 function end(t){director.endWave(waveDmg/P.max);saveQ();document.exitPointerLock&&document.exitPointerLock();setTimeout(()=>{$('menu').style.display='flex';$('menu').querySelector('h1').textContent=t;$('menu').querySelector('p').textContent='نقاطك: '+score;$('go').textContent='العب مرة أخرى'},1300)}
 // ===== دماغ العدو: القرار في ai.ts (Utility + شجرة سلوك + GOAP) والتنفيذ هنا =====
@@ -250,8 +289,8 @@ if(f.think<=0||threat&&!f.saw){f.think=rnd(.1,.2);
 f.goal=decide({dist:d,reach,hpFrac:f.hp/f.max,playerAct:P.act,playerThreat:threat,behindPlayer:mine>1.4,playerBlockRate:director.blockRate(),
 attackers:E.filter(e=>e!=f&&e.act=='atk').length,maxAttackers:wave>3&&!f.boss?2:1,cooldown:f.cd,momentum,crowd:clamp01((imap.sample(p.x,p.z)-1)/1.5),boss:!!f.boss,phase:f.phase,arch:A,rand:Math.random},f.mem)}
 f.saw=threat;
-const sp=(f.boss?3:2.4+wave*.15)*A.speed*(1+momentum*.3)*(f.slow>0?.45:1),g=f.goal;f.goal='hold';
-const cool=()=>{f.cd=rnd(.8,2)*(1-.35*momentum)*(f.boss?.55:1)/(.5+A.aggr)};
+const sp=(f.boss?3:2.4+wave*.15)*A.speed*(1+momentum*.3)*(f.slow>0?.45:1),g=f.goal;f.goal='hold';if(g!='hold'&&g!='approach'&&g!='flank')stats[g]=(stats[g]||0)+1;
+const cool=()=>{f.cd=rnd(.8,2)*(1-.35*momentum)*(f.boss?.55:wave<3?1.5:1)/(.5+A.aggr)};
 if(g=='approach'){p.addScaledVector(fw(a),sp*dt);f.goal=g;return true}
 if(g=='flank'){ // الالتفاف: زاوية أقل ازدحاماً وخلف اللاعب من خريطة التأثير، والحركة على قوس
 const r=f.cd<=0?reach*.9:reach+2.2,cur=Math.atan2(p.x-pp.x,p.z-pp.z),ang=imap.bestAngle(pp.x,pp.z,r,P.g.rotation.y,cur,A.flank*1.2),da=diff(ang,cur);
@@ -266,10 +305,13 @@ if(g=='taunt'){f.act='taunt';f.t=0;momentum=clamp01(momentum+MOMENTUM.onTaunt);r
 p.addScaledVector(fw(a+1.57),(E.indexOf(f)%2?1:-1)*.8*dt);return true}
 function update(f,dt){
 f.t+=dt;const p=f.g.position;let goal=[-.5,-.2,.3,0],rate=12,moving=false;
-p.addScaledVector(f.kb,dt);f.kb.multiplyScalar(Math.exp(-8*dt));
+p.addScaledVector(f.kb,dt);f.kb.multiplyScalar(Math.exp(-8*dt));f.slow-=dt;
+if(f.air>0&&f.act!='dead'){f.air-=dt;p.y=Math.max(0,Math.sin(Math.min(1,f.air/.9)*Math.PI)*1.6);f.act='hurt';f.t=Math.min(f.t,.1);if(f.air<=0){p.y=0;puff(p,6,3)}}
 if(f.act!='dead'){
 if(f==P){
-P.st=Math.min(100,P.st+(P.act=='block'?6:24)*dt);const m=move();P.rage-=dt;P.cds=P.cds.map(c=>Math.max(0,c-dt));
+P.st=Math.min(100,P.st+(P.act=='block'?6:24)*dt);const m=move();
+if(P.rage>0){P.rage-=dt;P.hp=Math.max(1,P.hp-3*dt)} // الشحن الزائد: ضرر ×2 وتهدئة أسرع مقابل نزيف HP
+P.cds=P.cds.map(c=>Math.max(0,c-dt*(P.rage>0?1.5:1)));
 if(P.act=='block'&&!(keys.KeyL||keys.ShiftLeft||keys.touchBlock)&&P.t>.25)P.act='idle';
 if((P.act=='idle'||P.act=='block')&&m.lengthSq()>.02){p.addScaledVector(m,(P.act=='block'?2:P.rage>0?7:5.5)*dt);moving=true;const e=near();
 const face=P.act=='block'&&e?to(P,e):Math.atan2(m.x,m.z);P.g.rotation.y+=diff(face,P.g.rotation.y)*Math.min(1,14*dt)}
@@ -283,7 +325,7 @@ if(f.t<w){goal=k.w;rate=f==P?20:9}
 else if(f.t<w+s){goal=k.e;rate=30;p.addScaledVector(fw(f.g.rotation.y),(f==P?3.5:2.5)*dt);
 if(!f.hit&&f.t>w+s*.4){f.hit=true;snd(700,.1,'sine',.1);for(const v of f==P?E:[P]){if(p.distanceTo(v.g.position)<1.5*f.sc+v.sc+.2&&Math.abs(diff(to(f,v),f.g.rotation.y))<1.25)damage(f,v,k)}}}
 else{goal=k.e;
-if(f.queue&&f.key!='c'&&f.t>w+s+.06){const n=f.key=='a'?'b':'c';if(P.st>=ATK[n].st){P.st-=ATK[n].st;const e=near();if(e&&p.distanceTo(e.g.position)<5)f.g.rotation.y=to(P,e);attack(f,n)}}
+if(f.queue&&(f.key=='a'||f.key=='b')&&f.t>w+s+.06){const hv=f.queue=='heavy',n=f.key=='a'?(hv?'h':'b'):(hv?'f':'c'),lh=f.key=='a'&&hv;if(ultT>0||P.st>=ATK[n].st){if(ultT<=0)P.st-=ATK[n].st;const e=near();if(e&&p.distanceTo(e.g.position)<5)f.g.rotation.y=to(P,e);attack(f,n);f.lh=lh;if(n=='f'){say('ضربة قاضية!',.6);snd(330,.3,'triangle',.12)}}else f.queue=false}
 else if(f.t>w+s+r){f.act='idle';if(f!=P&&f.chain>0&&P.hp>0){f.chain--;f.fast=1;f.g.rotation.y=to(f,P);attack(f,f.chain?'b':'h')}}}}
 if(f.act=='skill')goal=cast(f,dt);
 if(f.act=='block')goal=[-1.35,.6,-.1,.25];
@@ -306,17 +348,22 @@ f.legs.forEach((l,i)=>{l.rotation.x+=(lg[i]-l.rotation.x)*k;f.knees[i].rotation.
 if(f.act!='roll'&&f.act!='skill'&&f.act!='dead')f.body.position.y+=((moving?.95+Math.abs(c)*.09:atk?.9:.98+br*.012)-f.body.position.y)*k;
 f.cape.rotation.x+=((moving||f.act=='roll'?.65:.08)+Math.sin(f.time*(moving?11:2.5))*(moving?.12:.04)-f.cape.rotation.x)*Math.min(1,7*dt);
 f.flash-=dt;const warn=f!=P&&f.act=='atk'&&f.t<f.atk.t[0]*f.wm;
-f.cloth.emissive.setHex(f.flash>0?0xffffff:f==P&&f.rage>0?0x1d8a55:warn&&Math.sin(f.t*30)>0?0xff5500:f.boss&&f.phase>2?0x4a0808:0);
+f.cloth.emissive.setHex(f.flash>0?0xffffff:f==P&&ultT>0?0x7a5a10:f==P&&f.rage>0?0xb0400c:warn&&Math.sin(f.t*30)>0?0xff5500:f.boss&&f.phase>2?0x4a0808:0);
 if(f.tele){const T=f.tele,hitT=f.act=='atk'?f.atk.t[0]*f.wm+f.atk.t[1]*.4:0,on=f.act=='atk'&&f.t<hitT;T.visible=on;if(on){const k=f.t/hitT,now=hitT-f.t<.25&&!f.feint;T.position.set(p.x,.07,p.z);T.scale.setScalar((1.5*f.sc+1.2)*(2.2-1.2*k));T.material.color.setHex(now?0xffffff:f.atk.br?0xd04cff:0xff7a20);T.material.opacity=.3+.65*k;if(now&&!f.cue){f.cue=1;snd(f.atk.br?700:1100,.06,'square',.06)}}}
 if(f.act!='dead')clamp(f)}
 let last=performance.now();
-function loop(now){requestAnimationFrame(loop);let dt=Math.min(.04,(now-last)/1000);last=now;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.04,(now-last)/1000);last=now;tick(dt,now);renderBlur();root.dataset.sceneReady='1'}
+// خطوة المحاكاة مفصولة عن الرسم (تُستعمل أيضاً في فحوص التطوير)
+function tick(dt,now){
 if(slowT>0){slowT-=dt;dt*=.35} // تصوير بطيء بعد الصد المثالي
 flames.forEach((f,i)=>f.scale.y=1+Math.sin(now/90+i*3)*.25);
 if(P&&state!='pause'){
 if(stop>0)stop-=dt;else{
 imap.clear();E.forEach(e=>e.hp>0&&imap.stamp(e.g.position.x,e.g.position.z));momentum=stepMomentum(momentum,dt);
-[P,...E].forEach(f=>update(f,dt));
+update(P,dt);const edt=dt*(ultT>0?.3:1);E.forEach(f=>update(f,edt));
+if(ultT>0){ultT-=dt;P.st=100}
+for(let i=fields.length-1;i>=0;i--){const q=fields[i];q.t-=dt;if((q.k-=dt)<0){q.k=.6;ring(q,5.5,0xff6a20)}for(const e of E)if(e.hp>0&&Math.hypot(e.g.position.x-q.x,e.g.position.z-q.z)<6)e.slow=.25;if(q.t<=0)fields.splice(i,1)}
+for(const o of ghosts)if(o.t>0){o.t-=dt;o.m.material.opacity=o.t/.35*.5;if(o.t<=0)o.m.visible=false}
 const all=[P,...E.filter(e=>e.hp>0)];all.forEach((a,i)=>all.slice(i+1).forEach(b=>{const d=b.g.position.clone().sub(a.g.position);d.y=0;const l=d.length(),m=(a.sc+b.sc)*.45;if(l<m&&l>0){d.multiplyScalar((m-l)/l/2);a.g.position.sub(d);b.g.position.add(d)}}));
 E=E.filter(e=>{if(e.hp>0||e.t<2.5)return true;freeKnight(e);return false});
 if(state=='play'&&!near()){if(wave==6){state='over';score+=1000;end('انتصرت!');say('النصر لك')}else if((nextT-=dt)<0){spawn();nextT=2}}
@@ -331,11 +378,10 @@ const head=P.g.position.clone().add(new V(-Math.cos(yaw)*.7,1.9,Math.sin(yaw)*.7
 C.position.lerp(want,1-Math.exp(-18*dt));shake*=Math.exp(-9*dt);
 const look=head.clone().addScaledVector(fw(yaw),1.5);look.y-=.2;
 if(!matchMedia('(prefers-reduced-motion:reduce)').matches){look.x+=rnd(-shake,shake);look.y+=rnd(-shake,shake)}C.lookAt(look);
-$('hp').style.width=Math.max(0,P.hp/P.max*100)+'%';$('st').style.width=P.st+'%';
+$('hp').style.width=Math.max(0,P.hp/P.max*100)+'%';$('rg').style.width=rageG+'%';$('ult').style.display=rageG>=100&&state=='play'?'block':'none';$('st').style.width=P.st+'%';
 if((comboT-=dt)<0)combo=0;const boss=E.find(x=>x.boss);
 $('info').innerHTML='الموجة '+wave+' من 6<br>النقاط '+score+(combo>1?'<br>سلسلة ×'+combo:'')+(boss?'<br>الزعيم '+Math.max(0,Math.ceil(boss.hp/boss.max*100))+'%':'')+'<br>زخم العدو '+Math.round(momentum*100)+'%';
-if((msgT-=dt)<0)$('msg').textContent=''}
-renderBlur();root.dataset.sceneReady='1'}
+if((msgT-=dt)<0)$('msg').textContent=''}}
 C.position.set(0,6,-14);C.lookAt(0,1,0);requestAnimationFrame(loop);
 $('go').onclick=()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}$('menu').style.display='none';reset();state='play';lock()};
 const cv=R.domElement,locked=()=>document.pointerLockElement==cv;
@@ -376,9 +422,10 @@ addEventListener('mousemove',e=>{if(state=='play'&&(locked()||lockFailed&&e.targ
 cv.addEventListener('mousedown',e=>{if(state=='pause'){resume();lock();return}if(state=='play'&&!locked()&&!lockFailed){lock();return}press(e.button==2?'heavy':'light')});
 let drag=null;cv.addEventListener('pointerdown',e=>{if(e.pointerType=='touch')drag={id:e.pointerId,x:e.clientX,y:e.clientY}});
 cv.addEventListener('pointermove',e=>{if(drag&&e.pointerId==drag.id){turn((e.clientX-drag.x)*2,(e.clientY-drag.y)*2);drag.x=e.clientX;drag.y=e.clientY}});
-skb.forEach((b,i)=>b.onpointerdown=e=>{e.preventDefault();skill(i)});
+skb.forEach((b,i)=>{b.onpointerdown=e=>{e.preventDefault();keys['sk'+i]=true;skill(i)};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>{keys['sk'+i]=false}});
+$('ult').onpointerdown=e=>{e.preventDefault();ult()};
 const map={KeyJ:'light',KeyK:'heavy',KeyL:'block',ShiftLeft:'block',Space:'roll'};
-addEventListener('keydown',e=>{if(e.code=='Space'||e.code.startsWith('Arrow'))e.preventDefault();if(e.repeat)return;keys[e.code]=true;if(map[e.code])press(map[e.code]);const n=['Digit1','Digit2','Digit3','Digit4','Digit5'].indexOf(e.code);if(n>=0)skill(n);
+addEventListener('keydown',e=>{if(e.code=='Space'||e.code.startsWith('Arrow'))e.preventDefault();if(e.repeat)return;keys[e.code]=true;if(map[e.code])press(map[e.code]);const n=['Digit1','Digit2','Digit3','Digit4','Digit5'].indexOf(e.code);if(n>=0)skill(n);if(e.code=='KeyR')ult();
 if(e.code=='KeyP'&&(state=='play'||state=='pause')){if(state=='play'){pause();if(locked())document.exitPointerLock()}else{resume();lock()}}});
 addEventListener('keyup',e=>{keys[e.code]=false});addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
 addEventListener('contextmenu',e=>e.preventDefault());
@@ -386,10 +433,12 @@ document.querySelectorAll('#btns button').forEach(b=>{b.onpointerdown=e=>{e.prev
 const J=$('joy');let jid=null;
 function jm(e){if(e.pointerId!=jid)return;const r=J.getBoundingClientRect(),x=(e.clientX-r.x-60)/45,y=(e.clientY-r.y-60)/45,l=Math.max(1,Math.hypot(x,y));joy.x=x/l;joy.y=y/l}
 J.onpointerdown=e=>{jid=e.pointerId;J.setPointerCapture(jid);jm(e)};J.onpointermove=jm;J.onpointerup=J.onpointercancel=()=>{jid=null;joy.x=joy.y=0};
-return function stopGame(){
+// أدوات فحص للتطوير فقط (انظر src/game/DEV-HOOKS.md)
+if(import.meta.env.DEV)window.__game={sim(sec,auto){for(let i=0;i<sec*60;i++){if(auto)auto(i);tick(1/60,performance.now())}},get P(){return P},get E(){return E},get state(){return state},get momentum(){return momentum},get wave(){return wave},get rage(){return rageG},set rage(v){rageG=v},get score(){return score},press,skill,ult,keys,stats,info:()=>R.info};
+return function stopGame(){if(window.__game)delete window.__game;
 disposed=true;cleanups.forEach(f=>f());
 if(document.pointerLockElement==cv&&document.exitPointerLock)document.exitPointerLock();
-$('go').onclick=null;J.onpointerdown=J.onpointermove=J.onpointerup=J.onpointercancel=null;
+$('go').onclick=null;$('ult').onpointerdown=null;J.onpointerdown=J.onpointermove=J.onpointerup=J.onpointercancel=null;
 document.querySelectorAll('#btns button,#skills button').forEach(b=>{b.onpointerdown=b.onpointerup=b.onpointercancel=b.onpointerleave=null});
 try{ac&&ac.close()}catch(e){}
 R.dispose();R.forceContextLoss();cv.remove();delete root.dataset.sceneReady};

@@ -49,6 +49,9 @@ function Index() {
           <div className="bar">
             <i id="st" />
           </div>
+          <div className="bar rage">
+            <i id="rg" />
+          </div>
         </div>
         <div id="info" />
       </div>
@@ -69,6 +72,9 @@ function Index() {
         <button />
         <button />
       </div>
+      <button id="ult" className="a">
+        غضب المحارب
+      </button>
       <div id="menu" className="a">
         <h1>ساحة السيف</h1>
         <p>
@@ -77,7 +83,9 @@ function Index() {
           الحركة: WASD أو الأسهم · ضربة متتالية: J أو الزر الأيسر · ضربة قوية: K أو الزر الأيمن
           <br />
           صد: L أو Shift (اضغط لحظة وصول الضربة لترد الهجوم) · تدحرج: المسافة · الكاميرا: الماوس ·
-          المهارات: 1 2 3 4 5 · إيقاف: P أو Esc
+          المهارات: 1 2 3 4 5 · غضب المحارب (بعد امتلاء العدّاد بالصد المثالي): R · إيقاف: P أو Esc
+          <br />
+          سلاسل: ضربة ← ضربة ← قوية = ضربة قاضية · ضربة ← قوية ← مهارة = مهارة أقوى · أمسك 1 لإعصار أطول
         </p>
         <button id="go">ابدأ القتال</button>
       </div>

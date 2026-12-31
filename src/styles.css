@@ -210,6 +210,24 @@
 .sword-arena #st {
   background: #4fc3a1;
 }
+.sword-arena .bar.rage {
+  height: 6px;
+}
+.sword-arena #rg {
+  width: 0;
+  background: #ffc867;
+}
+.sword-arena #ult {
+  display: none;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  background: #ffc867;
+  color: #1a1230;
+  border-color: #fff4df;
+  padding: 8px 22px;
+  box-shadow: 0 0 18px #ffc867aa;
+}
 .sword-arena #msg {
   top: 22%;
   width: 100%;
@@ -225,9 +243,22 @@
   align-items: center;
   justify-content: center;
   text-align: center;
+  justify-content: safe center;
   background: #1a1230cc;
   padding: 20px;
   z-index: 5;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+@media (max-height: 520px) {
+  .sword-arena h1 {
+    font-size: 40px;
+  }
+  .sword-arena p {
+    line-height: 1.5;
+    font-size: 13px;
+    margin: 0.5em 0;
+  }
 }
 .sword-arena h1 {
   font: 700 clamp(44px, 11vw, 96px) var(--font-display);
@@ -294,5 +325,8 @@
   }
   .sword-arena #skills {
     bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+  }
+  .sword-arena #ult {
+    bottom: calc(278px + env(safe-area-inset-bottom, 0px));
   }
 }

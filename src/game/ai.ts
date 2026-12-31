@@ -385,7 +385,7 @@ export class InfluenceMap {
 }
 
 // ===== Momentum: زخم عالمي للأعداء =====
-export const MOMENTUM = { base: 0.25, onEnemyHit: 0.14, onPerfectParry: -0.3, onTaunt: 0.1, decay: 0.04 };
+export const MOMENTUM = { base: 0.25, onEnemyHit: 0.08, onPerfectParry: -0.3, onTaunt: 0.1, decay: 0.06 };
 
 export function stepMomentum(m: number, dt: number): number {
   const d = MOMENTUM.base - m;
