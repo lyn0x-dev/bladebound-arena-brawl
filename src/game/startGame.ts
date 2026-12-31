@@ -34,7 +34,7 @@ hdr.encoding=THREE.RGBEEncoding;hdr.minFilter=hdr.magFilter=THREE.NearestFilter;
 const pm=new THREE.PMREMGenerator(R);S.environment=pm.fromEquirectangular(hdr).texture;hdr.dispose();pm.dispose();
 const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d'),im=x.createImageData(W,H);
 skyPixels(W,H,(o,c)=>im.data.set([c[0]*255,c[1]*255,c[2]*255,255],o));x.putImageData(im,0,0);
-const g=new THREE.SphereGeometry(75,64,32);
+const g=new THREE.SphereGeometry(75,32,16);
 g.scale(-1,1,1); // بعد القلب: عمود الصورة u يقابل نفس اتجاه خريطة الإضاءة
 const dome=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),fog:false,depthWrite:false}));dome.rotation.y=Math.PI;dome.renderOrder=-1;S.add(dome)}
 const sun=new THREE.DirectionalLight(0xffb070,1);sun.position.set(12,18,6);sun.castShadow=true;const SM=matchMedia('(pointer:coarse)').matches?2048:Math.min(4096,R.capabilities.maxTextureSize);sun.shadow.mapSize.set(SM,SM);sun.shadow.bias=-.0002;sun.shadow.normalBias=.02;
@@ -47,15 +47,45 @@ const stone=noiseTex(70,2),grain=noiseTex(120,3),ground=noiseTex(40,5);
 const mat=(c,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:m?.5:.95,metalness:m,map:m?null:stone,bumpMap:m?grain:stone,bumpScale:m?.008:.05,roughnessMap:m?grain:null});
 function mesh(g,m,p,x=0,y=0,z=0){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=!m.isMeshBasicMaterial;p.add(o);return o}
 const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d),cyl=(a,b,h,n=32)=>new THREE.CylinderGeometry(a,b,h,n);
+// دمج هندسات كثيرة في مجسم واحد (draw call واحد)؛ لكل جزء لون وخامة، ومع skin يُربط كل جزء بعظمة بوزن 1
+function mergeGeos(parts,skin){let n=0;const gs=parts.map(q=>{const g=q.geo.index?q.geo.toNonIndexed():q.geo.clone();g.applyMatrix4(q.m);n+=g.attributes.position.count;return g});
+const pos=new Float32Array(n*3),nor=new Float32Array(n*3),uv=new Float32Array(n*2),col=new Float32Array(n*3),mr=new Float32Array(n*4),si=skin?new Uint16Array(n*4):null,sw=skin?new Float32Array(n*4):null;let o=0;
+gs.forEach((g,k)=>{const q=parts[k],c=g.attributes.position.count;pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);if(g.attributes.uv)uv.set(g.attributes.uv.array,o*2);
+for(let i=0;i<c;i++){col.set(q.c||[1,1,1],(o+i)*3);mr.set(q.mr||[0,1,0,0],(o+i)*4);if(skin){si[(o+i)*4]=q.bone;sw[(o+i)*4]=1}}o+=c;g.dispose()});
+const out=new THREE.BufferGeometry(),A=(name,arr,k)=>out.setAttribute(name,new THREE.BufferAttribute(arr,k));A('position',pos,3);A('normal',nor,3);A('uv',uv,2);A('color',col,3);A('mr',mr,4);if(skin){A('skinIndex',si,4);A('skinWeight',sw,4)}return out}
+const at=(x,y,z,rx=0)=>new THREE.Matrix4().makeRotationX(rx).setPosition(x,y,z);
+// خامة الفارس الموحّدة: PBR بلون/معدنية/خشونة لكل رأس + Clearcoat للنصل + حافة لامعة للقماش (بديل Sheen).
+// Anisotropy غير مدعوم في r128؛ البديل خريطة خشونة محببة. الأداء أولاً: خامة واحدة = draw call واحد للفارس.
+function knightMat(){const m=new THREE.MeshPhysicalMaterial({vertexColors:true,side:2,skinning:true,bumpMap:grain,bumpScale:.012,roughnessMap:grain,clearcoat:1,clearcoatRoughness:.12,metalness:1,roughness:1});
+m.onBeforeCompile=sh=>{sh.vertexShader='attribute vec4 mr;varying vec4 vMr;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvMr=mr;');
+sh.fragmentShader='varying vec4 vMr;\n'+sh.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*vMr.y*1.4,.04,1.);').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=vMr.x;')
+.replace('#include <lights_physical_fragment>',THREE.ShaderChunk.lights_physical_fragment.replace('material.clearcoat = clearcoat;','material.clearcoat = clearcoat*vMr.z;'))
+.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );','outgoingLight+=vMr.w*pow(1.-saturate(dot(normalize(vViewPosition),normal)),3.)*diffuseColor.rgb*.9;\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );')};return m}
+// تحويل الفارس إلى SkinnedMesh واحد (كان ~90 mesh): العظام هي نفس مجموعات الحركة فلا يتغير كود التحريك
+function skinKnight(g){g.updateMatrixWorld(true);const bones=[],parts=[],old=[];g.traverse(o=>{if(o.isBone)bones.push(o)});
+g.traverse(o=>{if(!o.isMesh)return;let b=o.parent;while(!b.isBone)b=b.parent;const m=o.material,c=m.color;
+parts.push({geo:o.geometry,m:o.matrixWorld,c:[c.r,c.g,c.b],mr:[m.metalness,m.roughness,o.userData.blade?1:0,m.userData.cloth?1:0],bone:bones.indexOf(b)});old.push(o)});
+const geo=mergeGeos(parts,true);old.forEach(o=>{o.parent.remove(o);o.geometry.dispose()});new Set(old.map(o=>o.material)).forEach(m=>m.dispose());
+const sk=new THREE.SkinnedMesh(geo,knightMat());sk.castShadow=sk.receiveShadow=true;sk.frustumCulled=false;g.add(sk);sk.bind(new THREE.Skeleton(bones));return sk.material}
 // الساحة
-mesh(cyl(16,16,1,128),new THREE.MeshStandardMaterial({color:0xc29a7b,roughness:.95,map:ground,bumpMap:ground,bumpScale:.12}),S,0,-.5,0).receiveShadow=true;
-for(let r=4;r<16;r+=4){const g=mesh(new THREE.RingGeometry(r,r+.12,160),mat(0x6e5244),S,0,.01,0);g.rotation.x=-Math.PI/2}
-const flames=[];
+// الساحة — الأجزاء الثابتة مدموجة حسب الخامة (3 draw calls لكل الأعمدة بدل ~200)
+const groundMat=new THREE.MeshStandardMaterial({color:0xc29a7b,roughness:.95,map:ground,bumpMap:ground,bumpScale:.12});
+// آثار المعركة تُضرب في لون الأرض من نسيج الـ Decals (انظر decalRT)
+groundMat.onBeforeCompile=sh=>{sh.uniforms.decalMap={value:decalRT.texture};sh.vertexShader='varying vec2 vDec;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvec4 wd=modelMatrix*vec4(position,1.);vDec=vec2(wd.x/32.+.5,.5-wd.z/32.);');
+sh.fragmentShader='uniform sampler2D decalMap;varying vec2 vDec;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=texture2D(decalMap,vDec).rgb;')};
+mesh(cyl(16,16,1,64),groundMat,S,0,-.5,0).castShadow=false;
+{const parts=[];for(let r=4;r<16;r+=4)parts.push({geo:new THREE.RingGeometry(r,r+.12,96),m:at(0,.01,0,-Math.PI/2)});const o=new THREE.Mesh(mergeGeos(parts),mat(0x6e5244));o.receiveShadow=true;S.add(o)}
+const flames=[],pil=[[],[],[]];
 for(let i=0;i<12;i++){const a=i/12*Math.PI*2,x=Math.sin(a)*16.5,z=Math.cos(a)*16.5;
-mesh(cyl(.55,.68,5.6),mat(0x7d6a7a),S,x,3,z);for(let j=0;j<12;j++){const q=j/12*Math.PI*2;mesh(cyl(.07,.09,5.4,12),mat(0x8e7b8c),S,x+Math.sin(q)*.62,3,z+Math.cos(q)*.62)}for(const y of[.3,5.8])mesh(new THREE.TorusGeometry(.72,.17,16,48),mat(0x5c4a60),S,x,y,z).rotation.x=Math.PI/2;mesh(box(1.7,.5,1.7),mat(0x5c4a60),S,x,6.2,z);
-flames.push(mesh(new THREE.ConeGeometry(.35,1,32),new THREE.MeshBasicMaterial({color:0xffa52e}),S,x,7,z));
+pil[0].push({geo:cyl(.55,.68,5.6,20),m:at(x,3,z)});for(let j=0;j<12;j++){const q=j/12*Math.PI*2;pil[1].push({geo:cyl(.07,.09,5.4,6),m:at(x+Math.sin(q)*.62,3,z+Math.cos(q)*.62)})}
+for(const y of[.3,5.8])pil[2].push({geo:new THREE.TorusGeometry(.72,.17,8,24),m:at(x,y,z,Math.PI/2)});pil[2].push({geo:box(1.7,.5,1.7),m:at(x,6.2,z)});
+flames.push({position:new V(x,7,z)});
 if(i%3==0){const l=new THREE.PointLight(0xff8a30,.9,14);l.position.set(x*.9,4,z*.9);S.add(l)}}
-mesh(new THREE.SphereGeometry(5,20,20),new THREE.MeshBasicMaterial({color:0xffc27a,fog:false}),S,-30,9,60);
+[0x7d6a7a,0x8e7b8c,0x5c4a60].forEach((c,k)=>{const o=new THREE.Mesh(mergeGeos(pil[k]),mat(c));o.castShadow=o.receiveShadow=true;S.add(o)});
+// الشعلات: InstancedMesh واحد
+const flameMesh=new THREE.InstancedMesh(new THREE.ConeGeometry(.35,1,16),new THREE.MeshBasicMaterial({color:0xffa52e}),12),fmx=new THREE.Matrix4();S.add(flameMesh);
+function flicker(now){flames.forEach((f,i)=>{fmx.makeScale(1,1+Math.sin(now/90+i*3)*.25,1).setPosition(f.position);flameMesh.setMatrixAt(i,fmx)});flameMesh.instanceMatrix.needsUpdate=true}flicker(0);
+mesh(new THREE.SphereGeometry(5,16,12),new THREE.MeshBasicMaterial({color:0xffc27a,fog:false}),S,-30,9,60);
 // ===== إضاءة حجمية (Volumetric) خفيفة للأداء =====
 {const shaftMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
 uniforms:{t:{value:0},col:{value:new THREE.Color(0xffb474)},power:{value:.13}},
@@ -67,64 +97,73 @@ float dust=.8+.2*sin(w.x*1.7+t*.6)*sin(w.z*1.3-t*.4);
 float near=smoothstep(1.,6.,length(v));
 gl_FragColor=vec4(col,edge*fade*dust*near*power);}`});
 const tilt=new THREE.Quaternion().setFromUnitVectors(new V(0,1,0),SUN_DIR);
-[[-9,-6,1.3],[-4,7,.8],[2,-10,1.6],[6,4,1],[10,-3,.7],[-11,4,1.1],[0,1,.6]].forEach(([x,z,r])=>{
-const m=new THREE.Mesh(new THREE.CylinderGeometry(r*.55,r*1.3,20,32,1,true),shaftMat);
-m.quaternion.copy(tilt);m.position.copy(SUN_DIR).multiplyScalar(9).add(new V(x,0,z));S.add(m)});
+{const one=new V(1,1,1),parts=[[-9,-6,1.3],[-4,7,.8],[2,-10,1.6],[6,4,1],[10,-3,.7],[-11,4,1.1],[0,1,.6]].map(([x,z,r])=>({geo:new THREE.CylinderGeometry(r*.55,r*1.3,20,24,1,true),m:new THREE.Matrix4().compose(SUN_DIR.clone().multiplyScalar(9).add(new V(x,0,z)),tilt,one)}));S.add(new THREE.Mesh(mergeGeos(parts),shaftMat))}
 // هالة حول كل شعلة
 const gc=document.createElement('canvas');gc.width=gc.height=128;const gx=gc.getContext('2d'),gr=gx.createRadialGradient(64,64,0,64,64,64);
 gr.addColorStop(0,'rgba(255,190,100,.8)');gr.addColorStop(.3,'rgba(255,130,45,.3)');gr.addColorStop(1,'rgba(255,100,30,0)');gx.fillStyle=gr;gx.fillRect(0,0,128,128);
-const halo=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(gc),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true});
-const halos=flames.map(fl=>{const h=new THREE.Sprite(halo);h.position.copy(fl.position);h.scale.set(3.6,3.6,1);S.add(h);return h});
+const halo=new THREE.PointsMaterial({map:new THREE.CanvasTexture(gc),size:3.6,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true});
+{const hg=new THREE.BufferGeometry();hg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(flames.flatMap(f=>f.position.toArray())),3));S.add(new THREE.Points(hg,halo))}
 // غبار طاير
 const dg=new THREE.BufferGeometry(),dp=new Float32Array(600*3);
 for(let i=0;i<600;i++){const a=rnd(0,Math.PI*2),r=Math.sqrt(Math.random())*15;dp.set([Math.cos(a)*r,rnd(.2,7),Math.sin(a)*r],i*3)}
 dg.setAttribute('position',new THREE.BufferAttribute(dp,3));
 const motes=new THREE.Points(dg,new THREE.PointsMaterial({color:0xffd2a0,size:.035,transparent:true,opacity:.5,depthWrite:false,blending:THREE.AdditiveBlending}));S.add(motes);
 (function vol(ms){const t=(ms||0)/1000;shaftMat.uniforms.t.value=t;
-halos.forEach((h,i)=>{const k=3.6+Math.sin(t*9+i*2)*.25;h.scale.set(k,k,1)});
+halo.size=3.6+Math.sin(t*9)*.25;
 motes.rotation.y=t*.012;motes.position.y=Math.sin(t*.35)*.2;requestAnimationFrame(vol)})();}
 // الفارس
 function knight(color,sc){
-const g=new THREE.Group(),body=new THREE.Group(),torso=new THREE.Group();g.add(body);body.position.y=1;body.add(torso);
-const cloth=new THREE.MeshStandardMaterial({color,roughness:.75,side:2,bumpMap:grain,bumpScale:.025}),steel=mat(0xc9d2e0,.75),dark=mat(0x2b2433,.2),gold=mat(0xe9b96a,.7);
-const ball=(r,m,p,x=0,y=0,z=0,part=Math.PI)=>mesh(new THREE.SphereGeometry(r,40,28,0,Math.PI*2,0,part),m,p,x,y,z);
-const lathe=(pts,m,p,x=0,y=0,z=0)=>mesh(new THREE.LatheGeometry(pts.map(q=>new THREE.Vector2(q[0],q[1])),48),m,p,x,y,z);
-const hoop=(r,t,m,p,y,z=0)=>{const o=mesh(new THREE.TorusGeometry(r,t,12,48),m,p,0,y,z);o.rotation.x=Math.PI/2;return o};
+const g=new THREE.Group(),body=new THREE.Bone(),torso=new THREE.Bone();g.add(body);body.position.y=1;body.add(torso);
+const cloth=new THREE.MeshStandardMaterial({color,roughness:.75}),steel=mat(0xc9d2e0,.75),dark=mat(0x2b2433,.2),gold=mat(0xe9b96a,.7);
+const ball=(r,m,p,x=0,y=0,z=0,part=Math.PI)=>mesh(new THREE.SphereGeometry(r,14,10,0,Math.PI*2,0,part),m,p,x,y,z);
+const lathe=(pts,m,p,x=0,y=0,z=0)=>mesh(new THREE.LatheGeometry(pts.map(q=>new THREE.Vector2(q[0],q[1])),20),m,p,x,y,z);
+const hoop=(r,t,m,p,y,z=0)=>{const o=mesh(new THREE.TorusGeometry(r,t,6,20),m,p,0,y,z);o.rotation.x=Math.PI/2;return o};
 lathe([[0,0],[.29,.02],[.27,.18],[.34,.42],[.4,.66],[.34,.82],[.14,.9],[0,.92]],steel,torso).scale.z=.68;
 lathe([[.42,-.32],[.34,-.08],[.3,.14]],cloth,torso).scale.z=.72;
 hoop(.3,.045,gold,torso,.14).scale.y=.7;hoop(.17,.04,gold,torso,.9);ball(.07,gold,torso,0,.6,.27);
 ball(.25,steel,torso,0,1.13,0);hoop(.253,.022,gold,torso,1.18);
 mesh(box(.32,.045,.06),dark,torso,0,1.11,.225);mesh(box(.035,.2,.05),gold,torso,0,1.06,.245);
 for(let i=0;i<9;i++){const t=i/8*2.2-1.1;ball(.075,cloth,torso,0,1.13+Math.cos(t)*.31,Math.sin(t)*.28)}
-const cg=new THREE.PlaneGeometry(.7,1.25,16,20),cp=cg.attributes.position;
+const cg=new THREE.PlaneGeometry(.7,1.25,8,10),cp=cg.attributes.position;
 for(let i=0;i<cp.count;i++){const x=cp.getX(i),d=.5-cp.getY(i)/1.25;cp.setX(i,x*(1+d*.4));cp.setZ(i,x*x*.8-d*.22+Math.sin(x*22)*.035*d)}
-cg.computeVertexNormals();cg.translate(0,-.625,0);const cape=mesh(cg,cloth,torso,0,.8,-.3);const knees=[],elbows=[];
-const limb=(p,r1,r2,h,m,y)=>{mesh(cyl(r1,r2,h),m,p,0,y,0);ball(r1,m,p,0,y+h/2,0);ball(r2,m,p,0,y-h/2,0)};
-const legs=[-.18,.18].map(x=>{const l=new THREE.Group();l.position.set(x,.05,0);body.add(l);limb(l,.14,.11,.4,dark,-.22);const n=new THREE.Group();n.position.y=-.45;l.add(n);knees.push(n);limb(n,.11,.09,.38,steel,-.21);ball(.12,gold,n,0,0,.05);
+cg.computeVertexNormals();cg.translate(0,-.625,0);const cape=new THREE.Bone();cape.position.set(0,.8,-.3);torso.add(cape);mesh(cg,cloth,cape);cloth.userData.cloth=1;const knees=[],elbows=[];
+const limb=(p,r1,r2,h,m,y)=>{mesh(cyl(r1,r2,h,12),m,p,0,y,0);ball(r1,m,p,0,y+h/2,0);ball(r2,m,p,0,y-h/2,0)};
+const legs=[-.18,.18].map(x=>{const l=new THREE.Bone();l.position.set(x,.05,0);body.add(l);limb(l,.14,.11,.4,dark,-.22);const n=new THREE.Bone();n.position.y=-.45;l.add(n);knees.push(n);limb(n,.11,.09,.38,steel,-.21);ball(.12,gold,n,0,0,.05);
 const f=ball(.14,steel,n,0,-.48,.07);f.scale.set(.95,.7,1.5);return l});
-const arm=x=>{const a=new THREE.Group();a.position.set(x,.75,0);a.rotation.order='YXZ';torso.add(a);
+const arm=x=>{const a=new THREE.Bone();a.position.set(x,.75,0);a.rotation.order='YXZ';torso.add(a);
 ball(.23,steel,a,0,.02,0,Math.PI*.6);hoop(.215,.022,gold,a,-.05);ball(.18,steel,a,0,-.08,0,Math.PI*.6);
-limb(a,.1,.085,.24,cloth,-.22);const n=new THREE.Group();n.position.y=-.38;a.add(n);elbows.push(n);ball(.1,gold,n);limb(n,.1,.075,.22,steel,-.14);ball(.095,dark,n,0,-.31,0);return a};
+limb(a,.1,.085,.24,cloth,-.22);const n=new THREE.Bone();n.position.y=-.38;a.add(n);elbows.push(n);ball(.1,gold,n);limb(n,.1,.075,.22,steel,-.14);ball(.095,dark,n,0,-.31,0);return a};
 const R_=arm(-.48),L=arm(.48);L.rotation.x=-.4;
-const sh=new THREE.Group();sh.position.set(.1,-.17,.14);elbows[1].add(sh);sh.rotation.x=Math.PI/2;
+const sh=new THREE.Bone();sh.position.set(.1,-.17,.14);elbows[1].add(sh);sh.rotation.x=Math.PI/2;
 lathe([[0,.12],[.14,.1],[.28,.06],[.4,0]],cloth,sh);hoop(.4,.035,gold,sh,0);hoop(.22,.018,steel,sh,.085);ball(.09,gold,sh,0,.11,0);
-const sw=new THREE.Group();sw.position.y=-.32;elbows[0].add(sw);
-mesh(cyl(.04,.04,.3),dark,sw).rotation.x=Math.PI/2;ball(.06,gold,sw,0,0,-.18);
-for(let i=0;i<4;i++)mesh(new THREE.TorusGeometry(.042,.009,8,24),gold,sw,0,0,-.11+i*.07);
-mesh(cyl(.035,.035,.42),gold,sw,0,0,.18).rotation.z=Math.PI/2;[-.21,.21].forEach(x=>ball(.05,gold,sw,x,0,.18));
+const sw=new THREE.Bone();sw.position.y=-.32;elbows[0].add(sw);
+mesh(cyl(.04,.04,.3,8),dark,sw).rotation.x=Math.PI/2;ball(.06,gold,sw,0,0,-.18);
+for(let i=0;i<4;i++)mesh(new THREE.TorusGeometry(.042,.009,5,10),gold,sw,0,0,-.11+i*.07);
+mesh(cyl(.035,.035,.42,8),gold,sw,0,0,.18).rotation.z=Math.PI/2;[-.21,.21].forEach(x=>ball(.05,gold,sw,x,0,.18));
 const bs=new THREE.Shape();bs.moveTo(-.06,0);bs.lineTo(-.045,1.08);bs.quadraticCurveTo(-.03,1.2,0,1.28);bs.quadraticCurveTo(.03,1.2,.045,1.08);bs.lineTo(.06,0);
-mesh(new THREE.ExtrudeGeometry(bs,{depth:.008,bevelThickness:.014,bevelSize:.016,bevelSegments:3,curveSegments:16}),steel,sw,0,.004,.2).rotation.x=Math.PI/2;
-mesh(box(.015,.05,.95),mat(0x8591a8,.8),sw,0,0,.68);
+const bl=mesh(new THREE.ExtrudeGeometry(bs,{depth:.008,bevelThickness:.014,bevelSize:.016,bevelSegments:1,curveSegments:5}),steel,sw,0,.004,.2);bl.rotation.x=Math.PI/2;bl.userData.blade=1;
+mesh(box(.015,.05,.95),mat(0x8591a8,.8),sw,0,0,.68).userData.blade=1;
 const tip=new THREE.Object3D();tip.position.z=1.47;sw.add(tip);const base=new THREE.Object3D();base.position.z=.3;sw.add(base);
-g.scale.setScalar(sc);S.add(g);
-return{g,body,torso,legs,knees,elbows,cape,mid:[-.5,-.2,.3,0],bend:.5,lean:0,arm:R_,shield:L,sw,tip,base,cloth,sc,pose:[-.5,-.2,.3,0],walk:0}}
+const skin=skinKnight(g);g.scale.setScalar(sc);S.add(g);
+return{g,body,torso,legs,knees,elbows,cape,mid:[-.5,-.2,.3,0],bend:.5,lean:0,arm:R_,shield:L,sw,tip,base,cloth:skin,sc,pose:[-.5,-.2,.3,0],walk:0}}
 // الصوت والمؤثرات
 let ac;function snd(f,d,type='square',v=.08){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f/4,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(t+d)}
-const sparks=[],sg=box(.045,.045,.045);
-function burst(p,c,n){const m=new THREE.MeshBasicMaterial({color:c,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
-for(let i=0;i<n;i++){const o=new THREE.Mesh(sg,m);o.position.copy(p);S.add(o);const t=rnd(.25,.7);sparks.push({o,v:new V(rnd(-5,5),rnd(0,6),rnd(-5,5)),t,max:t})}}
+// شرر: InstancedMesh واحد بمخزون ثابت (draw call واحد بدل mesh لكل شرارة)
+const SPK=256,sparks=[],sparkMesh=new THREE.InstancedMesh(box(.045,.045,.045),new THREE.MeshBasicMaterial({transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}),SPK),sDummy=new THREE.Object3D(),sCol=new THREE.Color();
+sparkMesh.setColorAt(0,sCol);sparkMesh.frustumCulled=false;sparkMesh.count=0;S.add(sparkMesh);
+function burst(p,c,n){for(let i=0;i<n&&sparks.length<SPK;i++){const t=rnd(.25,.7);sparks.push({p:p.clone(),c,v:new V(rnd(-5,5),rnd(0,6),rnd(-5,5)),t,max:t})}}
 const trailGeo=new THREE.BufferGeometry(),N=12,tp=new Float32Array((N-1)*18);trailGeo.setAttribute('position',new THREE.BufferAttribute(tp,3));
-const trail=new THREE.Mesh(trailGeo,new THREE.MeshBasicMaterial({color:0xffe2a0,transparent:true,opacity:.5,side:2,depthWrite:false,blending:2}));trail.frustumCulled=false;S.add(trail);
+// Volumetric Slash Arc: شريط بـ Shader (ضجيج ثلاثي الأبعاد + حواف ناعمة + Additive) يتلوّن حسب نوع الهجمة (أبيض/أزرق/ناري)
+const tuv=new Float32Array((N-1)*12);for(let i=0;i<N-1;i++){const a=i/(N-1),b=(i+1)/(N-1);tuv.set([a,0,a,1,b,0,a,1,b,1,b,0],i*12)}trailGeo.setAttribute('uv',new THREE.BufferAttribute(tuv,2));
+const trailMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:2,blending:THREE.AdditiveBlending,uniforms:{t:{value:0},col:{value:new THREE.Color(0xfff2d0)}},
+vertexShader:`varying vec2 u;varying vec3 w;void main(){u=uv;w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+fragmentShader:`uniform float t;uniform vec3 col;varying vec2 u;varying vec3 w;
+float h(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
+void main(){float n=n3(w*5.+vec3(0.,t*3.,0.))*.6+n3(w*11.-t)*.4;
+float edge=smoothstep(0.,.35,u.y)*(1.-smoothstep(.85,1.,u.y))+pow(u.y,6.);
+float a=pow(1.-u.x,1.6)*edge*(.3+n*.9);gl_FragColor=vec4(col*(1.+pow(u.y,4.)*1.2),a);}`});
+const trail=new THREE.Mesh(trailGeo,trailMat);trail.frustumCulled=false;S.add(trail);
 let hist=[];
 // الهجمات: [ذراع أمام، دوران، معصم، جذع]
 const ATK={a:{w:[-1.5,-1.8,1.3,-.7],e:[-1.3,1,1.4,.7],t:[.14,.12,.18],d:14,st:10},
@@ -144,7 +183,10 @@ const ghostGeo=new THREE.LatheGeometry([[0,0],[.3,.1],[.34,.9],[.5,1.5],[.3,1.75
 function ghost(f){let o=ghosts.find(x=>x.t<=0);if(!o){if(ghosts.length>7)return;o={m:new THREE.Mesh(ghostGeo,new THREE.MeshBasicMaterial({color:0x7fc8ff,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false})),t:0};S.add(o.m);ghosts.push(o)}
 o.t=.35;o.m.visible=true;o.m.position.copy(f.g.position);o.m.position.y=0;o.m.rotation.y=f.g.rotation.y}
 const rings=[],skb=[...document.querySelectorAll('#skills button')];
-function ring(p,r,c){const o=new THREE.Mesh(new THREE.RingGeometry(.8,1,48),new THREE.MeshBasicMaterial({color:c,transparent:true,side:2,depthWrite:false}));o.rotation.x=-Math.PI/2;o.position.set(p.x,.08,p.z);S.add(o);rings.push({o,r,t:0})}
+const ringGeo=new THREE.RingGeometry(.8,1,48);
+// حلقات الصدمة: مخزون يُعاد استعماله (بدون إنشاء خامات جديدة كل مرة)
+function ring(p,r,c){let q=rings.find(x=>x.t>1);if(!q){if(rings.length>13)return;q={o:new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({transparent:true,side:2,depthWrite:false})),r,t:0};q.o.rotation.x=-Math.PI/2;S.add(q.o);rings.push(q)}
+q.r=r;q.t=0;q.o.visible=true;q.o.scale.setScalar(.3);q.o.material.opacity=1;q.o.material.color.setHex(c);q.o.position.set(p.x,.08,p.z)}
 // ===== Decals: آثار المعركة على الأرض =====
 function decalTex(draw){const cv=document.createElement('canvas');cv.width=cv.height=256;const x=cv.getContext('2d');x.translate(128,128);x.lineCap='round';draw(x);return new THREE.CanvasTexture(cv)}
 function crack(x,a,len,w){let r=8;x.beginPath();x.moveTo(Math.cos(a)*r,Math.sin(a)*r);while(r<len){r+=rnd(12,24);a+=rnd(-.28,.28);x.lineTo(Math.cos(a)*r,Math.sin(a)*r)}x.lineWidth=w;x.stroke()}
@@ -152,19 +194,27 @@ const DT={
 slash:decalTex(x=>{x.strokeStyle='#fff';for(let i=-1;i<2;i++){x.lineWidth=i?4:8;x.beginPath();x.moveTo(-100,i*22+rnd(-6,6));x.quadraticCurveTo(0,i*22-24,100,i*22+rnd(-6,6));x.stroke()}}),
 scorch:decalTex(x=>{const g=x.createRadialGradient(0,0,10,0,0,120);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(.55,'rgba(255,255,255,.5)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(-128,-128,256,256);x.fillStyle='#fff';for(let i=0;i<90;i++){const a=rnd(0,7),r=rnd(30,115);x.beginPath();x.arc(Math.cos(a)*r,Math.sin(a)*r,rnd(1,5),0,7);x.fill()}}),
 cracks:decalTex(x=>{x.strokeStyle='#fff';for(let i=0;i<11;i++)crack(x,i/11*6.283+rnd(-.2,.2),rnd(70,100),rnd(3,7))})};
-const decals=[],dgeo=new THREE.PlaneGeometry(1,1);let dn=0;
-function decal(type,p,size,color,op=.8,life=14){const m=new THREE.Mesh(dgeo,new THREE.MeshBasicMaterial({map:DT[type],color,transparent:true,opacity:op,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4}));
-m.rotation.set(-Math.PI/2,0,rnd(0,6.283));m.position.set(p.x,.02+(dn++%40)*.0002,p.z);m.scale.set(size,size,1);S.add(m);decals.push({m,op,t:life});
-if(decals.length>50){const d=decals.shift();S.remove(d.m);d.m.material.dispose()}}
-function clearDecals(){decals.splice(0).forEach(d=>{S.remove(d.m);d.m.material.dispose()})}
-let dlast=0;function fadeDecals(ms){const dt=Math.min(.05,((ms||0)-dlast)/1000);dlast=ms||0;
-if(state=='play')for(let i=decals.length-1;i>=0;i--){const d=decals[i];d.t-=dt;d.m.material.opacity=d.op*Math.min(1,Math.max(0,d.t/3));if(d.t<=0){S.remove(d.m);d.m.material.dispose();decals.splice(i,1)}}
-requestAnimationFrame(fadeDecals)}
-requestAnimationFrame(fadeDecals); // يبدأ بعد ما السكربت كله يتحمّل
+// ===== Decals على GPU: كل الآثار تُرسم داخل نسيج واحد (FBO) يُضرب في لون الأرض — صفر draw calls إضافية، مع تلاشٍ حقيقي =====
+const decalRT=new THREE.WebGLRenderTarget(1024,1024,{depthBuffer:false}),dCam=new THREE.OrthographicCamera(-16,16,16,-16,0,20),dScene=new THREE.Scene();
+dCam.position.set(0,10,0);dCam.up.set(0,0,-1);dCam.lookAt(0,0,0);
+const dMat=new THREE.MeshBasicMaterial({map:DT.slash,transparent:true,depthTest:false,depthWrite:false}),dFade=new THREE.MeshBasicMaterial({color:0x030303,blending:THREE.AdditiveBlending,depthTest:false,depthWrite:false,transparent:true});
+const dStamp=new THREE.Mesh(new THREE.PlaneGeometry(1,1),dMat);dScene.add(dStamp);let dT=0;
+function dDraw(){const ac=R.autoClear,rt=R.getRenderTarget();R.autoClear=false;R.setRenderTarget(decalRT);R.render(dScene,dCam);R.setRenderTarget(rt);R.autoClear=ac}
+function decal(type,p,size,color,op=.8){dStamp.material=dMat;dMat.map=DT[type];dMat.color.setHex(color);dMat.opacity=op;dStamp.position.set(p.x,0,p.z);dStamp.rotation.set(-Math.PI/2,0,rnd(0,6.283));dStamp.scale.set(size,size,1);dDraw()}
+function clearDecals(){const rt=R.getRenderTarget();R.setRenderTarget(decalRT);R.setClearColor(0xffffff,1);R.clear();R.setRenderTarget(rt);R.setClearColor(0,1)}
+// التلاشي: طبقة بيضاء خفيفة تُضاف كل 0.12 ثانية (تقدّم مضمون حتى مع دقة 8-بت)
+function fadeDecals(dt){if((dT+=dt)>.12){dT=0;dStamp.material=dFade;dStamp.position.set(0,0,0);dStamp.rotation.set(-Math.PI/2,0,0);dStamp.scale.set(40,40,1);dDraw()}}
+clearDecals();
 // ===== Particles: جمر المشاعل + غبار الضربات =====
 function dotTex(a){const cv=document.createElement('canvas');cv.width=cv.height=64;const x=cv.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,'+a+')');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(cv)}
-const puffTex=dotTex(.8),puffs=[];
-function puff(p,n,spd){for(let i=0;i<n;i++){const a=i/n*6.283+rnd(-.2,.2),o=new THREE.Sprite(new THREE.SpriteMaterial({map:puffTex,color:0xb88c70,transparent:true,depthWrite:false}));o.position.set(p.x,.25,p.z);S.add(o);const t=rnd(.6,1.1);puffs.push({o,v:new V(Math.cos(a)*spd,rnd(.2,1),Math.sin(a)*spd),t,max:t})}}
+const puffTex=dotTex(.8);
+// غبار الضربات: Points واحد بمخزون ثابت (حجم وشفافية لكل نقطة) بدل Sprite لكل نفخة
+const PUF=96,puffs=[],pgeo=new THREE.BufferGeometry(),ppos=new Float32Array(PUF*3),pdat=new Float32Array(PUF*2);
+pgeo.setAttribute('position',new THREE.BufferAttribute(ppos,3));pgeo.setAttribute('d',new THREE.BufferAttribute(pdat,2));pgeo.setDrawRange(0,0);
+const puffPts=new THREE.Points(pgeo,new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{map:{value:puffTex},h:{value:300}},
+vertexShader:`attribute vec2 d;varying float a;uniform float h;void main(){a=d.y;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=d.x*h/-mv.z;}`,
+fragmentShader:`uniform sampler2D map;varying float a;void main(){gl_FragColor=vec4(.72,.55,.44,texture2D(map,gl_PointCoord).a*a);}`}));puffPts.frustumCulled=false;S.add(puffPts);
+function puff(p,n,spd){for(let i=0;i<n&&puffs.length<PUF;i++){const a=i/n*6.283+rnd(-.2,.2),t=rnd(.6,1.1);puffs.push({p:new V(p.x,.25,p.z),v:new V(Math.cos(a)*spd,rnd(.2,1),Math.sin(a)*spd),t,max:t})}}
 {const PER=14,N=flames.length*PER,eg=new THREE.BufferGeometry(),ep=new Float32Array(N*3),age=[...Array(N)].map(Math.random);
 eg.setAttribute('position',new THREE.BufferAttribute(ep,3));
 const em=new THREE.Points(eg,new THREE.PointsMaterial({map:dotTex(1),color:0xff9a3c,size:.16,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));em.frustumCulled=false;S.add(em);
@@ -172,7 +222,8 @@ let last=0;(function fx(ms){const dt=Math.min(.05,((ms||0)-last)/1000);last=ms||
 for(let i=0;i<N;i++){const f=flames[i/PER|0].position,k=age[i]=(age[i]+dt*.5)%1;
 ep.set([f.x+Math.sin(k*9+i)*.35*k,f.y+.3+k*2.6,f.z+Math.cos(k*7+i*2)*.35*k],i*3)}
 eg.attributes.position.needsUpdate=true;
-for(let i=puffs.length-1;i>=0;i--){const q=puffs[i];q.t-=dt;q.o.position.addScaledVector(q.v,dt);q.v.multiplyScalar(Math.max(0,1-3*dt));const k=1-q.t/q.max;q.o.scale.setScalar(.5+k*1.8);q.o.material.opacity=Math.max(0,.55*(1-k));if(q.t<=0){S.remove(q.o);q.o.material.dispose();puffs.splice(i,1)}}
+for(let i=puffs.length-1;i>=0;i--){const q=puffs[i];q.t-=dt;q.p.addScaledVector(q.v,dt);q.v.multiplyScalar(Math.max(0,1-3*dt));if(q.t<=0)puffs.splice(i,1)}
+puffs.forEach((q,i)=>{const k=1-q.t/q.max;q.p.toArray(ppos,i*3);pdat[i*2]=.5+k*1.8;pdat[i*2+1]=Math.max(0,.55*(1-k))});pgeo.setDrawRange(0,puffs.length);pgeo.attributes.position.needsUpdate=pgeo.attributes.d.needsUpdate=true;puffPts.material.uniforms.h.value=R.domElement.height*.5/Math.tan(C.fov*Math.PI/360);
 requestAnimationFrame(fx)})();}
 // ===== المهارات المتشابكة (Combo-aware + Synergy) =====
 function skill(i){if(state!='play'||P.hp<=0)return;
@@ -220,10 +271,10 @@ const COMP={duelists:['المبارزون',0xa8323e],rushers:['المندفعو�
 const teleGeo=new THREE.RingGeometry(.9,1,48);
 function teleRing(){const m=new THREE.Mesh(teleGeo,new THREE.MeshBasicMaterial({color:0xff7a20,transparent:true,opacity:0,side:2,depthWrite:false}));m.rotation.x=-Math.PI/2;m.visible=false;m.renderOrder=2;S.add(m);return m}
 // تحرير ذاكرة الفارس كاملة (هندسة + خامات) لمنع التسريب بين الجولات
-function freeKnight(f){S.remove(f.g);f.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});if(f.tele){S.remove(f.tele);f.tele.material.dispose()}}
+function freeKnight(f){S.remove(f.g);f.g.traverse(o=>{if(o.isSkinnedMesh)o.skeleton.dispose();if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});if(f.tele){S.remove(f.tele);f.tele.material.dispose()}}
 function say(t,s=1.4){$('msg').textContent=t;msgT=s}
 function fighter(k,hp){return Object.assign(k,{hp,max:hp,st:100,act:'idle',t:0,cd:rnd(.6,1.6),atk:null,kb:new V(),flash:0,slow:0,air:0,jug:0,lh:0,wm:1,mem:newMemory(),think:0,arch:ARCHETYPES.duelists,phase:1,dv:new V(),goal:'hold',chain:0})}
-function reset(){E.forEach(freeKnight);E=[];if(P)freeKnight(P);momentum=MOMENTUM.base;waveDmg=0;slowT=0;rageG=0;ultT=0;fields.length=0;ghosts.forEach(o=>{o.t=0;o.m.visible=false});P=fighter(knight(0x2f6fd0,1),140);P.g.position.z=-5;P.cds=[0,0,0,0,0];P.rage=0;pitch=.3;clearDecals();rings.forEach(r=>S.remove(r.o));rings.length=0;wave=0;yaw=0;score=0;combo=0;hist=[];nextT=1;say('استعد!')}
+function reset(){E.forEach(freeKnight);E=[];if(P)freeKnight(P);momentum=MOMENTUM.base;waveDmg=0;slowT=0;rageG=0;ultT=0;fields.length=0;ghosts.forEach(o=>{o.t=0;o.m.visible=false});P=fighter(knight(0x2f6fd0,1),140);P.g.position.z=-5;P.cds=[0,0,0,0,0];P.rage=0;pitch=.3;clearDecals();rings.forEach(r=>{r.t=2;r.o.visible=false});sparks.length=0;puffs.length=0;wave=0;yaw=0;score=0;combo=0;hist=[];nextT=1;say('استعد!')}
 function spawn(){
 // المخرج المتكيف: يقيّم الموجة السابقة ثم يختار تكوين الموجة الجديدة حسب أسلوب اللاعب
 if(wave>0){director.endWave(waveDmg/P.max);saveQ()}waveDmg=0;waveComp=director.beginWave().comp;
@@ -356,10 +407,10 @@ function loop(now){requestAnimationFrame(loop);const dt=Math.min(.04,(now-last)/
 // خطوة المحاكاة مفصولة عن الرسم (تُستعمل أيضاً في فحوص التطوير)
 function tick(dt,now){
 if(slowT>0){slowT-=dt;dt*=.35} // تصوير بطيء بعد الصد المثالي
-flames.forEach((f,i)=>f.scale.y=1+Math.sin(now/90+i*3)*.25);
+flicker(now);
 if(P&&state!='pause'){
 if(stop>0)stop-=dt;else{
-imap.clear();E.forEach(e=>e.hp>0&&imap.stamp(e.g.position.x,e.g.position.z));momentum=stepMomentum(momentum,dt);
+if(state=='play')fadeDecals(dt);imap.clear();E.forEach(e=>e.hp>0&&imap.stamp(e.g.position.x,e.g.position.z));momentum=stepMomentum(momentum,dt);
 update(P,dt);const edt=dt*(ultT>0?.3:1);E.forEach(f=>update(f,edt));
 if(ultT>0){ultT-=dt;P.st=100}
 for(let i=fields.length-1;i>=0;i--){const q=fields[i];q.t-=dt;if((q.k-=dt)<0){q.k=.6;ring(q,5.5,0xff6a20)}for(const e of E)if(e.hp>0&&Math.hypot(e.g.position.x-q.x,e.g.position.z-q.z)<6)e.slow=.25;if(q.t<=0)fields.splice(i,1)}
@@ -368,9 +419,11 @@ const all=[P,...E.filter(e=>e.hp>0)];all.forEach((a,i)=>all.slice(i+1).forEach(b
 E=E.filter(e=>{if(e.hp>0||e.t<2.5)return true;freeKnight(e);return false});
 if(state=='play'&&!near()){if(wave==6){state='over';score+=1000;end('انتصرت!');say('النصر لك')}else if((nextT-=dt)<0){spawn();nextT=2}}
 if(P.act=='skill'&&(P.key<2||P.key==4)||P.act=='atk'&&P.t>P.atk.t[0]){P.g.updateMatrixWorld(true);hist.unshift([P.base.getWorldPosition(new V()),P.tip.getWorldPosition(new V())])}else hist.pop();
-hist.length=Math.min(hist.length,N);tp.fill(0);for(let i=0;i<hist.length-1;i++){const[a,b]=hist[i],[c,d]=hist[i+1];[a,b,c,b,d,c].forEach((v,j)=>v.toArray(tp,i*18+j*3))}trailGeo.attributes.position.needsUpdate=true}
-for(let i=sparks.length-1;i>=0;i--){const s=sparks[i];s.t-=dt;s.v.y-=16*dt;s.o.position.addScaledVector(s.v,dt);s.o.lookAt(s.o.position.x+s.v.x,s.o.position.y+s.v.y,s.o.position.z+s.v.z);const k=Math.max(0,s.t/s.max);s.o.scale.set(k,k,k*(1+s.v.length()*.6));if(s.o.position.y<.04){s.o.position.y=.04;s.v.y*=-.4;s.v.x*=.7;s.v.z*=.7}if(s.t<0){S.remove(s.o);sparks.splice(i,1)}}
-for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.t+=dt*2.5;r.o.scale.setScalar(.3+r.r*Math.min(1,r.t));r.o.material.opacity=1-r.t;if(r.t>1){S.remove(r.o);rings.splice(i,1)}}
+hist.length=Math.min(hist.length,N);trailMat.uniforms.t.value=now/1000;trailMat.uniforms.col.value.setHex(P.act=='skill'?(P.key==0?0xff8a30:0x7fc8ff):P.rage>0||P.key=='h'||P.key=='f'?0xff7a2a:0xfff2d0);tp.fill(0);for(let i=0;i<hist.length-1;i++){const[a,b]=hist[i],[c,d]=hist[i+1];[a,b,c,b,d,c].forEach((v,j)=>v.toArray(tp,i*18+j*3))}trailGeo.attributes.position.needsUpdate=true}
+for(let i=sparks.length-1;i>=0;i--){const q=sparks[i];q.t-=dt;q.v.y-=16*dt;q.p.addScaledVector(q.v,dt);if(q.p.y<.04){q.p.y=.04;q.v.y*=-.4;q.v.x*=.7;q.v.z*=.7}if(q.t<0)sparks.splice(i,1)}
+sparks.forEach((q,i)=>{const k=Math.max(0,q.t/q.max);sDummy.position.copy(q.p);sDummy.lookAt(q.p.x+q.v.x,q.p.y+q.v.y,q.p.z+q.v.z);sDummy.scale.set(k,k,k*(1+q.v.length()*.6));sDummy.updateMatrix();sparkMesh.setMatrixAt(i,sDummy.matrix);sparkMesh.setColorAt(i,sCol.setHex(q.c))});
+sparkMesh.count=sparks.length;sparkMesh.instanceMatrix.needsUpdate=true;sparkMesh.instanceColor.needsUpdate=true;
+for(const r of rings)if(r.t<=1){r.t+=dt*2.5;r.o.scale.setScalar(.3+r.r*Math.min(1,r.t));r.o.material.opacity=1-r.t;if(r.t>1)r.o.visible=false}
 skb.forEach((b,i)=>{const c=P.cds[i];b.innerHTML=(i+1)+'<br>'+(c>0?Math.ceil(c):SK[i].n);b.style.background=c>0?'#1a1230cc':'#8a2f55'});
 const e=near();if(!mouseUsed&&e&&P.act!='roll'&&P.act!='skill')yaw+=diff(to(P,e),yaw)*Math.min(1,2.2*dt);
 yaw+=((keys.KeyQ?1:0)-(keys.KeyE?1:0))*3*dt;
@@ -434,12 +487,12 @@ const J=$('joy');let jid=null;
 function jm(e){if(e.pointerId!=jid)return;const r=J.getBoundingClientRect(),x=(e.clientX-r.x-60)/45,y=(e.clientY-r.y-60)/45,l=Math.max(1,Math.hypot(x,y));joy.x=x/l;joy.y=y/l}
 J.onpointerdown=e=>{jid=e.pointerId;J.setPointerCapture(jid);jm(e)};J.onpointermove=jm;J.onpointerup=J.onpointercancel=()=>{jid=null;joy.x=joy.y=0};
 // أدوات فحص للتطوير فقط (انظر src/game/DEV-HOOKS.md)
-if(import.meta.env.DEV)window.__game={sim(sec,auto){for(let i=0;i<sec*60;i++){if(auto)auto(i);tick(1/60,performance.now())}},get P(){return P},get E(){return E},get state(){return state},get momentum(){return momentum},get wave(){return wave},get rage(){return rageG},set rage(v){rageG=v},get score(){return score},press,skill,ult,keys,stats,info:()=>R.info};
+if(import.meta.env.DEV)window.__game={sim(sec,auto){for(let i=0;i<sec*60;i++){if(auto)auto(i);tick(1/60,performance.now())}},get P(){return P},get E(){return E},get state(){return state},get momentum(){return momentum},get wave(){return wave},get rage(){return rageG},set rage(v){rageG=v},get score(){return score},press,skill,ult,keys,stats,info:()=>{R.info.autoReset=false;R.info.reset();renderBlur();const r={calls:R.info.render.calls,triangles:R.info.render.triangles,geometries:R.info.memory.geometries,textures:R.info.memory.textures,programs:R.info.programs.length};R.info.autoReset=true;return r}};
 return function stopGame(){if(window.__game)delete window.__game;
 disposed=true;cleanups.forEach(f=>f());
 if(document.pointerLockElement==cv&&document.exitPointerLock)document.exitPointerLock();
 $('go').onclick=null;$('ult').onpointerdown=null;J.onpointerdown=J.onpointermove=J.onpointerup=J.onpointercancel=null;
 document.querySelectorAll('#btns button,#skills button').forEach(b=>{b.onpointerdown=b.onpointerup=b.onpointercancel=b.onpointerleave=null});
 try{ac&&ac.close()}catch(e){}
-R.dispose();R.forceContextLoss();cv.remove();delete root.dataset.sceneReady};
+decalRT.dispose();R.dispose();R.forceContextLoss();cv.remove();delete root.dataset.sceneReady};
 }
